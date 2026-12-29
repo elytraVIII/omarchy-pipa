@@ -1,0 +1,99 @@
+# omarchy-pipa
+
+Automated build scripts and GitHub Actions workflows for layering **Omarchy** (Arch Linux ARM + Hyprland) onto a **Xiaomi Pad 6** (`pipa`, Qualcomm Snapdragon 870 / SM8250 / Adreno 650).
+
+> **Warning (Experimental Port):** Flashing custom boot images or Linux rootfs partitions on an Android device carries a risk of data loss or soft-bricking. Always back up your stock `boot`, `vendor_boot`, and `dtbo` partitions before experimenting, and test kernels with `fastboot boot boot.img` before flashing permanently.
+
+## Repository Layout
+
+```text
+omarchy-pipa/
+├── .github/workflows/
+│   ├── build-kernel-pipa.yml    # Cross-compile mainline pipa kernel + boot.img
+│   └── build-omarchy-pipa.yml   # Assemble Omarchy aarch64 rootfs on ARM64 runner
+├── config/
+│   ├── pacman-omarchy.conf.snippet  # [omarchy] pacman repository (edge/aarch64)
+│   └── pipa-hyprland.conf           # 2880x1800@144Hz, touch/stylus, rotation & Freedreno tweaks
+├── packages/
+│   └── extra-packages.txt           # Curated Hyprland, PipeWire, Freedreno, tablet & CLI stack
+└── scripts/
+    ├── fetch-pipa-base.sh           # Download base boot.img + rootfs.img from pipa-alarm
+    ├── customize-rootfs.sh          # Chroot installer for Omarchy repo, packages & configs
+    └── pack-image.sh                # fsck, minimize, zstd-compress, optional .simg & SHA256SUMS
+```
+
+## Quick Start (GitHub Actions)
+
+The `build-omarchy-pipa.yml` workflow runs on `ubuntu-24.04-arm` (native ARM64, free on public GitHub repositories) so no slow QEMU emulation is required.
+
+1. Create a **public** repository on GitHub named `omarchy-pipa`.
+2. Push this repo to GitHub:
+   ```bash
+   git remote add origin git@github.com:elytraVIII/omarchy-pipa.git
+   git branch -M main
+   git push -u origin main
+   ```
+3. Pushing to `main` automatically starts **Build Omarchy for Xiaomi Pad 6 (pipa)**, or trigger it manually from **Actions → Build Omarchy for Xiaomi Pad 6 (pipa) → Run workflow**.
+4. Download the artifacts (`boot.img`, `omarchy-pipa-rootfs.img.zst`, `omarchy-pipa-rootfs.simg`, `SHA256SUMS`, and package logs) from the workflow run summary, or set `create_release: true` to publish a GitHub Release.
+
+To build a custom mainline kernel separately, run **Actions → Build Xiaomi Pad 6 (pipa) Kernel → Run workflow**.
+
+## Local Build (ARM64 Linux Host)
+
+Requirements: `curl`, `jq`, `e2fsprogs`, `zstd`, `xz-utils`, `gzip`, `file`, and optionally `android-sdk-libsparse-utils` (`img2simg`).
+
+```bash
+# 1. Fetch base Arch Linux ARM boot.img and rootfs.img (or pass --boot / --rootfs)
+./scripts/fetch-pipa-base.sh --work-dir work
+
+# 2. Customize rootfs with Omarchy (requires root; uses qemu-aarch64-static on x86_64)
+sudo ./scripts/customize-rootfs.sh --work-dir work
+
+# 3. Minimize, compress, and checksum final artifacts into out/
+sudo ./scripts/pack-image.sh --work-dir work --out-dir out
+```
+
+### Common Environment Overrides
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PIPA_BASE_REPO` | `maakiopus/pipa-alarm` | GitHub repo queried for base `boot.img` and `rootfs.img` |
+| `PIPA_RELEASE_TAG` | `latest` | Release tag to download |
+| `PIPA_BOOT_URL` / `PIPA_ROOTFS_URL` | *(auto)* | Direct URL overrides |
+| `OMARCHY_CHANNEL` | `edge` | `pkgs.omarchy.org` channel (`edge` recommended for `aarch64`) |
+| `ROOTFS_EXTRA_SIZE` | `8G` | Extra space appended before installing packages |
+| `DEFAULT_USER` / `DEFAULT_PASSWORD` | `omarchy` / `omarchy` | Initial non-root user (change password after first boot!) |
+| `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
+| `MINIMIZE_ROOTFS` | `1` | Run `resize2fs -M` before compressing |
+
+## Default Image Notes
+
+- **Hostname:** `omarchy-pipa`
+- **Default credentials:** `omarchy` / `omarchy` (in `wheel` with `sudo`) — **change immediately on first login**
+- **Display config:** `config/pipa-hyprland.conf` configures `DSI-1` at `2880x1800@144` with scale `2` (`1440x900` logical), 3-finger horizontal swipe (`Hyprland 0.51+` syntax), `SUPER+SHIFT+R` landscape/portrait toggle, and `SUPER+K` toggle for `wvkbd-mobintl` if installed.
+- **Note on missing packages:** Arch Linux ARM and `pkgs.omarchy.org/edge/aarch64` evolve continuously; any unavailable package in `packages/extra-packages.txt` is logged to `out/missing-packages.txt` instead of aborting the image build.
+
+## Flashing Overview
+
+Exact partition names depend on whether you use a dual-boot/UEFI layout or a dedicated `linux` partition on UFS:
+
+1. Verify checksums:
+   ```bash
+   sha256sum -c out/SHA256SUMS
+   ```
+2. Decompress the rootfs (unless flashing the sparse `.simg`):
+   ```bash
+   zstd -d out/omarchy-pipa-rootfs.img.zst
+   ```
+3. Boot into Fastboot mode (**Volume Down + Power**) and test the kernel safely first:
+   ```bash
+   fastboot boot out/boot.img
+   ```
+4. Once your Linux partition is prepared (see upstream `pipa` partitioning guides), flash the rootfs image to that partition (do **not** overwrite Android partitions unless you intend to replace Android).
+
+## Upstream Credits
+
+- [omacom/omarchy](https://github.com/omacom/omarchy) & [omacom/omarchy-pkgs](https://github.com/omacom/omarchy-pkgs) — Omarchy OS and `pkgs.omarchy.org`
+- [maakiopus/pipa-alarm](https://github.com/maakiopus/pipa-alarm) & [maakiopus/PKGBUILDs-pipa](https://github.com/maakiopus/PKGBUILDs-pipa) — Arch Linux ARM base images & PKGBUILDs for `pipa`
+- [pipa-mainline/linux](https://github.com/pipa-mainline/linux) — Mainline Linux kernel development for Xiaomi Pad 6
+- [TheMojoMan/xiaomi-pipa](https://github.com/TheMojoMan/xiaomi-pipa) — Linux disk images and community guides for `pipa`

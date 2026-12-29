@@ -1,0 +1,24 @@
+# Build outputs and downloaded base images
+work/
+out/
+dist/
+build/
+*.img
+*.img.zst
+*.img.xz
+*.img.gz
+*.simg
+*.tar.zst
+*.tar.gz
+*.tar.xz
+*.dtb
+Image
+Image.gz
+Image.gz-dtb
+SHA256SUMS
+
+# Logs and temp files
+*.log
+.DS_Store
+*.swp
+*~

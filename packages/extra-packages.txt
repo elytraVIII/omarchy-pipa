@@ -1,0 +1,74 @@
+# Packages installed into the Xiaomi Pad 6 (pipa) Arch Linux ARM rootfs
+# Lines starting with '#' and blank lines are ignored.
+# customize-rootfs.sh installs available packages gracefully and logs any missing ones.
+
+# --- Core Wayland / Hyprland / Omarchy Desktop ---
+hyprland
+hyprlock
+hypridle
+hyprpaper
+xdg-desktop-portal
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+quickshell
+waybar
+mako
+wofi
+alacritty
+wl-clipboard
+cliphist
+grim
+slurp
+brightnessctl
+playerctl
+swaybg
+polkit
+
+# --- Tablet & Sensor Support ---
+iio-sensor-proxy
+libinput
+seatd
+
+# --- Audio (PipeWire) ---
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+pavucontrol
+
+# --- Graphics (Adreno 650 / Freedreno) ---
+mesa
+vulkan-freedreno
+vulkan-icd-loader
+mesa-utils
+
+# --- Networking, Bluetooth & Power ---
+networkmanager
+bluez
+bluez-utils
+upower
+openssh
+
+# --- Omarchy CLI & Developer Essentials ---
+git
+neovim
+tmux
+ripgrep
+fd
+fzf
+bat
+eza
+btop
+fastfetch
+jq
+curl
+wget
+unzip
+zstd
+tar
+sudo
+
+# --- Fonts ---
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
