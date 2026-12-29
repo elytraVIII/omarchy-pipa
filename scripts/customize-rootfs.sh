@@ -395,6 +395,25 @@ fi
 # Set hostname
 echo "omarchy-pipa" > /etc/hostname
 
+# Add one-shot first-boot service to expand minimized ext4 rootfs to fill partition
+cat > /etc/systemd/system/omarchy-resize-rootfs.service <<'RESIZE_EOF'
+[Unit]
+Description=Expand root ext4 filesystem to fill partition
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=local-fs.target
+ConditionPathExists=!/var/lib/omarchy-rootfs-resized
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'SRC=$(findmnt -n -o SOURCE /); [ -b "$SRC" ] && /usr/bin/resize2fs "$SRC" && mkdir -p /var/lib && touch /var/lib/omarchy-rootfs-resized'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=local-fs.target
+RESIZE_EOF
+systemctl enable omarchy-resize-rootfs.service || true
+
 # Enable core services when unit files exist
 for svc in NetworkManager.service bluetooth.service iio-sensor-proxy.service seatd.service; do
   if [[ -f "/usr/lib/systemd/system/${svc}" || -f "/etc/systemd/system/${svc}" ]]; then
