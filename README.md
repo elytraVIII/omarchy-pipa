@@ -63,6 +63,7 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 | `OMARCHY_CHANNEL` | `edge` | `pkgs.omarchy.org` channel (`edge` recommended for `aarch64`) |
 | `ROOTFS_EXTRA_SIZE` | `8G` | Extra space appended before installing packages |
 | `DEFAULT_USER` / `DEFAULT_PASSWORD` | `omarchy` / `omarchy` | Initial non-root user (change password after first boot!) |
+| `AUTO_LOGIN` | `1` | Auto-login `DEFAULT_USER` on `tty1` and auto-start Hyprland |
 | `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
 | `MINIMIZE_ROOTFS` | `1` | Run `resize2fs -M` before compressing |
 
@@ -70,6 +71,7 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 
 - **Hostname:** `omarchy-pipa`
 - **Default credentials:** `omarchy` / `omarchy` (in `wheel` with `sudo`) — **change immediately on first login**
+- **Auto-login:** Enabled by default (`AUTO_LOGIN=1`) on `tty1`, launching `Hyprland` automatically on boot
 - **Display config:** `config/pipa-hyprland.conf` configures `DSI-1` at `2880x1800@144` with scale `2` (`1440x900` logical), 3-finger horizontal swipe (`Hyprland 0.51+` syntax), `SUPER+SHIFT+R` landscape/portrait toggle, and `SUPER+K` toggle for `wvkbd-mobintl` if installed.
 - **Note on missing packages:** Arch Linux ARM and `pkgs.omarchy.org/edge/aarch64` evolve continuously; any unavailable package in `packages/extra-packages.txt` is logged to `out/missing-packages.txt` instead of aborting the image build.
 
