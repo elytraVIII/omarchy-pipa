@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Ui
 import qs.Commons as Commons
@@ -12,6 +13,7 @@ BarWidget {
 
   property bool keyboardOpen: false
   property bool fabTucked: false
+  property bool raiseRemapping: false
   property bool shiftActive: false
   property bool capsActive: false
   property bool ctrlActive: false
@@ -36,25 +38,39 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   function toggleKeyboard() {
-    root.keyboardOpen = !root.keyboardOpen
-    if (!root.keyboardOpen) {
-      root.shiftActive = false
-      root.ctrlActive = false
-      root.altActive = false
-      root.superActive = false
-      root.fabTucked = false
-      fabIdleTimer.restart()
+    if (root.keyboardOpen) {
+      root.closeKeyboard()
+    } else {
+      root.keyboardOpen = true
     }
   }
 
-  function closeKeyboard() {
-    root.keyboardOpen = false
+  function clearModifiers() {
     root.shiftActive = false
     root.ctrlActive = false
     root.altActive = false
     root.superActive = false
+  }
+
+  function closeKeyboard() {
+    root.keyboardOpen = false
+    root.clearModifiers()
     root.fabTucked = false
     fabIdleTimer.restart()
+  }
+
+  IpcHandler {
+    target: "osk"
+    function show(): void { root.keyboardOpen = true }
+    function hide(): void { root.closeKeyboard() }
+    function toggle(): void { root.toggleKeyboard() }
+    function setModifier(name: string, active: bool): void {
+      if (name === "shift") root.shiftActive = active
+      else if (name === "caps") root.capsActive = active
+      else if (name === "ctrl") root.ctrlActive = active
+      else if (name === "alt") root.altActive = active
+      else if (name === "super") root.superActive = active
+    }
   }
 
   function sendKey(def) {
@@ -233,6 +249,38 @@ BarWidget {
     }
   }
 
+  // Auto-raise omarchy-osk above newly opened overlays (omarchy-menu, OSD,
+  // notifications, clipboard, etc.) since Hyprland stacks same-level Overlay
+  // surfaces by map order.
+  Timer {
+    id: raiseTimer
+    interval: 20
+    repeat: false
+    onTriggered: root.raiseRemapping = false
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (!event || String(event.name) !== "openlayer" || root.raiseRemapping) return
+      var ns = String(event.data || "")
+      if (ns === "" ||
+          ns.indexOf("omarchy-osk") === 0 ||
+          ns.indexOf("omarchy-lock") === 0 ||
+          ns === "omarchy-polkit" ||
+          ns === "omarchy-shutdown" ||
+          ns === "omarchy-restart-cover" ||
+          ns === "omarchy-background" ||
+          ns === "owe-background" ||
+          ns.indexOf("omarchy-bar") === 0 ||
+          ns.indexOf("omarchy-dock") === 0) {
+        return
+      }
+      root.raiseRemapping = true
+      raiseTimer.restart()
+    }
+  }
+
   // Auto-tuck the floating circle into the right edge after 4 seconds idle
   Timer {
     id: fabIdleTimer
@@ -245,7 +293,7 @@ BarWidget {
   // Small floating circle on the right edge (auto-tucks when idle, hides while keyboard is open)
   PanelWindow {
     id: fabWindow
-    visible: !root.keyboardOpen
+    visible: !root.keyboardOpen && !root.raiseRemapping
     color: "transparent"
 
     anchors {
@@ -304,7 +352,7 @@ BarWidget {
   // Full theme-aware on-screen keyboard overlay docked to the bottom
   PanelWindow {
     id: oskWindow
-    visible: root.keyboardOpen
+    visible: root.keyboardOpen && !root.raiseRemapping
     color: "transparent"
 
     anchors {
