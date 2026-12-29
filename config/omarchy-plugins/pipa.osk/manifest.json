@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "pipa.osk",
+  "name": "On-Screen Keyboard",
+  "version": "1.0.0",
+  "author": "omarchy-pipa",
+  "description": "Toggle wvkbd touch keyboard",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "Touch Keyboard",
+    "description": "Launch and close wvkbd on-screen keyboard",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

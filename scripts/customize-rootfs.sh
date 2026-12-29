@@ -134,6 +134,9 @@ mkdir -p "$MNT/tmp/omarchy-pipa"
 cp -f "$REPO_ROOT/config/pacman-omarchy.conf.snippet" "$MNT/tmp/omarchy-pipa/pacman-omarchy.conf.snippet"
 cp -f "$REPO_ROOT/config/pipa-hyprland.conf" "$MNT/tmp/omarchy-pipa/pipa-hyprland.conf"
 cp -f "$REPO_ROOT/packages/extra-packages.txt" "$MNT/tmp/omarchy-pipa/extra-packages.txt"
+if [[ -d "$REPO_ROOT/config/omarchy-plugins/pipa.osk" ]]; then
+  cp -a "$REPO_ROOT/config/omarchy-plugins/pipa.osk" "$MNT/tmp/omarchy-pipa/pipa.osk"
+fi
 
 # Copy qemu binary into chroot only on non-aarch64 hosts when available
 HOST_ARCH="$(uname -m)"
@@ -475,6 +478,18 @@ Terminal=false
 Type=Application
 Categories=Utility;Accessibility;
 DESK_EOF
+  # Install and enable the pipa.osk Omarchy top-bar widget plugin
+  if [[ -d /tmp/omarchy-pipa/pipa.osk ]]; then
+    mkdir -p /etc/skel/.config/omarchy/plugins "$USER_HOME/.config/omarchy/plugins"
+    cp -a /tmp/omarchy-pipa/pipa.osk /etc/skel/.config/omarchy/plugins/
+    cp -a /tmp/omarchy-pipa/pipa.osk "$USER_HOME/.config/omarchy/plugins/"
+    for cfg in /etc/skel/.config/omarchy/shell.json "$USER_HOME/.config/omarchy/shell.json"; do
+      if [[ -f "$cfg" ]] && command -v jq >/dev/null 2>&1; then
+        jq 'if (.bar.layout.right | map(.id) | index("pipa.osk")) == null then .bar.layout.right |= [{"id":"pipa.osk"}] + . else . end' "$cfg" > "${cfg}.tmp" && mv -f "${cfg}.tmp" "$cfg"
+      fi
+    done
+    chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config/omarchy"
+  fi
 fi
 
 # Add one-shot first-boot service to expand rootfs to fill partition (btrfs or ext4)
