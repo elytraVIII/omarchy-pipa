@@ -337,6 +337,10 @@ if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
   install -D -m 0644 /tmp/omarchy-pipa/pipa-hyprland.conf "$USER_HOME/.config/hypr/pipa-hyprland.conf"
   rm -f "$USER_HOME/.config/hypr/hyprland.conf"
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
+  # Let DEFAULT_USER run git/updates inside /opt/omarchy without dubious-ownership errors
+  if [[ -d /opt/omarchy/.git ]]; then
+    chown -R "${DEFAULT_USER}:${DEFAULT_USER}" /opt/omarchy
+  fi
 
   # Seed Omarchy default theme headlessly (same script Omarchy's ISO runs)
   if [[ -f "${OMARCHY_DIR}/install/user/theme.sh" ]]; then
