@@ -19,7 +19,8 @@ omarchy-pipa/
 └── scripts/
     ├── fetch-pipa-base.sh           # Download base boot.img + rootfs.img from pipa-alarm
     ├── customize-rootfs.sh          # Chroot installer for Omarchy repo, packages & configs
-    └── pack-image.sh                # fsck, minimize, zstd-compress, optional .simg & SHA256SUMS
+    ├── pack-image.sh                # fsck, minimize, zstd-compress, split >1900M & SHA256SUMS
+    └── merge-parts.sh               # Reassembles split release assets and verifies checksums
 ```
 
 ## Quick Start (GitHub Actions)
@@ -86,12 +87,12 @@ Exact partition names depend on whether you use a dual-boot/UEFI layout or a ded
    ```bash
    sha256sum -c out/SHA256SUMS
    ```
-2. If the rootfs was split into parts (for GitHub Releases' 2 GiB limit), reassemble it first:
+2. If the rootfs was split into parts (for GitHub Releases' 2 GiB limit), reassemble it using the bundled `merge-parts.sh` helper (pass `--delete-parts` to remove the `.part-*` files afterward):
    ```bash
-   cat out/omarchy-pipa-rootfs.img.zst.part-* > out/omarchy-pipa-rootfs.img.zst
-   # Optional: verify reassembled file against UNSPLIT_SHA256SUMS
-   sha256sum -c out/UNSPLIT_SHA256SUMS --ignore-missing
+   chmod +x out/merge-parts.sh
+   ./out/merge-parts.sh
    ```
+   *(Or manually: `cat out/omarchy-pipa-rootfs.img.zst.part-* > out/omarchy-pipa-rootfs.img.zst && sha256sum -c out/UNSPLIT_SHA256SUMS --ignore-missing`)*
 3. Decompress the rootfs (unless flashing the sparse `.simg`, which can be reassembled the same way if split):
    ```bash
    zstd -d out/omarchy-pipa-rootfs.img.zst
