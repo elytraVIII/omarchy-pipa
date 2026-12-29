@@ -234,8 +234,6 @@ fi
 declare -A PKG_ALIASES=(
   ["nvim"]="neovim"
 )
-# omarchy-tiny-launcher pulls in full ttf-jetbrains-mono-nerd, which conflicts with -basic
-EXCLUDED["ttf-jetbrains-mono-nerd-basic"]=1
 # Skip vi when ex-vi-compat is already installed in base rootfs
 if pacman -Q ex-vi-compat >/dev/null 2>&1; then
   EXCLUDED["vi"]=1
@@ -243,6 +241,12 @@ fi
 # Skip stock vulkan-freedreno when pipa-tuned mesa-pipa is installed
 if pacman -Q mesa-pipa >/dev/null 2>&1; then
   EXCLUDED["vulkan-freedreno"]=1
+fi
+
+# Remove full ttf-jetbrains-mono-nerd if present so omarchy's hard dep
+# ttf-jetbrains-mono-nerd-basic installs cleanly without conflict.
+if pacman -Q ttf-jetbrains-mono-nerd >/dev/null 2>&1; then
+  pacman -Rdd --noconfirm ttf-jetbrains-mono-nerd || true
 fi
 
 declare -A SEEN=()
