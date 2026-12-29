@@ -1,0 +1,61 @@
+name: Mirror pipa-alarm Base Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: "Upstream GitHub repository holding pipa base releases"
+        required: true
+        default: "maakiopus/pipa-alarm"
+        type: string
+      release_tag:
+        description: "Release tag to mirror ('latest' for newest)"
+        required: true
+        default: "latest"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  mirror-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      SOURCE_REPO: ${{ inputs.source_repo }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Download upstream release assets and publish mirror release
+        run: |
+          set -euo pipefail
+          mkdir -p mirror-assets
+
+          if [ "$RELEASE_TAG" = "latest" ]; then
+            TAG="$(gh release view --repo "$SOURCE_REPO" --json tagName --jq '.tagName')"
+          else
+            TAG="$RELEASE_TAG"
+          fi
+
+          echo "==> Mirroring ${SOURCE_REPO} release ${TAG}"
+          gh release download "$TAG" \
+            --repo "$SOURCE_REPO" \
+            --pattern "boot.img" \
+            --pattern "rootfs.img.zst" \
+            --pattern "SHA256SUMS" \
+            --dir mirror-assets
+
+          ls -lh mirror-assets
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "==> Release $TAG already exists in $GITHUB_REPOSITORY; updating assets..."
+            gh release upload "$TAG" mirror-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" mirror-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Mirror: ${SOURCE_REPO} ${TAG}" \
+              --notes "Automated backup mirror of [${SOURCE_REPO}@${TAG}](https://github.com/${SOURCE_REPO}/releases/tag/${TAG})." \
+              --latest=false
+          fi
