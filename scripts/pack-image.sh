@@ -131,6 +131,15 @@ if [[ "${#SPLIT_FILES[@]}" -gt 0 && -f "$SCRIPT_DIR/merge-parts.sh" ]]; then
   chmod +x "$OUT_DIR/merge-parts.sh"
 fi
 
+# Bundle flashing helpers alongside outputs
+for helper in flash.sh flash.cmd; do
+  if [[ -f "$SCRIPT_DIR/$helper" ]]; then
+    echo "==> Copying $helper -> $OUT_DIR/$helper"
+    cp -f "$SCRIPT_DIR/$helper" "$OUT_DIR/$helper"
+  fi
+done
+[[ -f "$OUT_DIR/flash.sh" ]] && chmod +x "$OUT_DIR/flash.sh"
+
 echo "==> Generating SHA256SUMS..."
 (
   cd "$OUT_DIR"
