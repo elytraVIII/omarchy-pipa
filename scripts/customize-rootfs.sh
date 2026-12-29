@@ -17,6 +17,7 @@ set -euo pipefail
 #   ROOTFS_EXTRA_SIZE  Extra space to append to rootfs.img before installing (default: 8G)
 #   DEFAULT_USER       Non-root user to ensure exists (default: omarchy)
 #   DEFAULT_PASSWORD   Initial password for DEFAULT_USER (default: omarchy)
+#   AUTO_LOGIN         Set to 1 (default) to auto-login on tty1 and start Hyprland
 #   SKIP_OMARCHY_CLONE Set to 1 to skip cloning omacom/omarchy into /opt/omarchy
 #   SKIP_PACMAN_UPGRADE Set to 1 to skip full -Syu before package install
 
@@ -30,6 +31,7 @@ OMARCHY_REF="${OMARCHY_REF:-master}"
 ROOTFS_EXTRA_SIZE="${ROOTFS_EXTRA_SIZE:-8G}"
 DEFAULT_USER="${DEFAULT_USER:-omarchy}"
 DEFAULT_PASSWORD="${DEFAULT_PASSWORD:-omarchy}"
+AUTO_LOGIN="${AUTO_LOGIN:-1}"
 SKIP_OMARCHY_CLONE="${SKIP_OMARCHY_CLONE:-0}"
 SKIP_PACMAN_UPGRADE="${SKIP_PACMAN_UPGRADE:-0}"
 
@@ -40,7 +42,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -137,6 +139,7 @@ chroot "$MNT" /usr/bin/env \
   OMARCHY_REF="$OMARCHY_REF" \
   DEFAULT_USER="$DEFAULT_USER" \
   DEFAULT_PASSWORD="$DEFAULT_PASSWORD" \
+  AUTO_LOGIN="$AUTO_LOGIN" \
   SKIP_OMARCHY_CLONE="$SKIP_OMARCHY_CLONE" \
   SKIP_PACMAN_UPGRADE="$SKIP_PACMAN_UPGRADE" \
   /bin/bash -euo pipefail -s <<'CHROOT_EOF'
@@ -250,6 +253,31 @@ if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
     cp -f /etc/skel/.config/hypr/hyprland.conf "$USER_HOME/.config/hypr/hyprland.conf"
   fi
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
+
+  # Configure tty1 auto-login and auto-start Hyprland when enabled
+  if [[ "$AUTO_LOGIN" == "1" ]]; then
+    echo "[chroot] Enabling tty1 auto-login and Hyprland autostart for ${DEFAULT_USER}"
+    mkdir -p /etc/systemd/system/getty@tty1.service.d
+    cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<AUTOLOGIN_EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty -o '-p -f -- \\u' --noclear --autologin ${DEFAULT_USER} - \$TERM
+AUTOLOGIN_EOF
+
+    if [[ ! -f "$USER_HOME/.bash_profile" ]]; then
+      touch "$USER_HOME/.bash_profile"
+    fi
+    if ! grep -q 'omarchy-pipa auto-start Hyprland' "$USER_HOME/.bash_profile"; then
+      cat >> "$USER_HOME/.bash_profile" <<'PROFILE_EOF'
+
+# omarchy-pipa auto-start Hyprland on tty1
+if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" && "$(tty)" == "/dev/tty1" ]] && command -v Hyprland >/dev/null 2>&1; then
+  exec Hyprland
+fi
+PROFILE_EOF
+    fi
+    chown "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.bash_profile"
+  fi
 fi
 
 # Set hostname
