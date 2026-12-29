@@ -106,9 +106,18 @@ Exact partition names depend on whether you use a dual-boot/UEFI layout or a ded
    ```
 5. Once your Linux partition is prepared (see upstream `pipa` partitioning guides), flash the rootfs image to that partition (do **not** overwrite Android partitions unless you intend to replace Android).
 
-## Upstream Credits
+## Thanks & Upstream Credits
 
-- [omacom/omarchy](https://github.com/omacom/omarchy) & [omacom/omarchy-pkgs](https://github.com/omacom/omarchy-pkgs) — Omarchy OS and `pkgs.omarchy.org`
-- [maakiopus/pipa-alarm](https://github.com/maakiopus/pipa-alarm) & [maakiopus/PKGBUILDs-pipa](https://github.com/maakiopus/PKGBUILDs-pipa) — Arch Linux ARM base images & PKGBUILDs for `pipa`
-- [pipa-mainline/linux](https://github.com/pipa-mainline/linux) — Mainline Linux kernel development for Xiaomi Pad 6
-- [TheMojoMan/xiaomi-pipa](https://github.com/TheMojoMan/xiaomi-pipa) — Linux disk images and community guides for `pipa`
+This project is only possible thanks to the hard work of these developers and communities:
+
+- **[maakiopus/pipa-alarm](https://github.com/maakiopus/pipa-alarm)** — Arch Linux ARM base images and `boot.img` for Xiaomi Pad 6 (`pipa`)
+- **[maakiopus/PKGBUILDs-pipa](https://github.com/maakiopus/PKGBUILDs-pipa)** & **[maakiopus/linux-pipa-patches](https://github.com/maakiopus/linux-pipa-patches)** — `pipa`-specific PKGBUILDs (`linux-pipa`, `mesa-pipa`, `firmware-xiaomi-pipa`, `device-xiaomi-pipa`) and kernel patches
+- **[pipa-mainline/linux](https://github.com/pipa-mainline/linux)** & **[pipa-mainline/xiaomi-pipa-firmware](https://github.com/pipa-mainline/xiaomi-pipa-firmware)** — mainline Linux kernel and firmware for Xiaomi Pad 6 (`SM8250`)
+- **[TheMojoMan/xiaomi-pipa](https://github.com/TheMojoMan/xiaomi-pipa)** — Linux disk images and community guides for `pipa`
+- **[omacom/omarchy](https://github.com/omacom/omarchy)** & **[omacom/omarchy-pkgs](https://github.com/omacom/omarchy-pkgs)** — Omarchy OS, themes, Quickshell shell, and `pkgs.omarchy.org`
+- **[Arch Linux ARM](https://archlinuxarm.org/)** — base `aarch64` Arch Linux distribution
+- **[Hyprland](https://hyprland.org/)** & **[Quickshell](https://quickshell.outfoxxed.me/)** — Wayland compositor and QML shell framework
+- **[Mesa (Freedreno / Turnip)](https://www.mesa3d.org/)** — open-source Qualcomm Adreno 650 graphics drivers
+- **[ydotool](https://github.com/ReimuNotMoe/ydotool)** — `/dev/uinput` evdev input injection used by `omarchy-osk`
+- **[wvkbd](https://github.com/jjsullivan5196/wvkbd)** — mobile Wayland on-screen keyboard inspiration/fallback
+- **[elytraVIII/omarchy-osk](https://github.com/elytraVIII/omarchy-osk)** — native theme-aware Quickshell on-screen keyboard plugin
