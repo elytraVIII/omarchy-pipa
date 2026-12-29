@@ -76,10 +76,11 @@ resize2fs "$WORK_ROOTFS"
 
 cleanup() {
   set +e
-  echo "==> Cleaning up mounts..."
+  echo "==> Syncing and cleaning up mounts..."
+  sync
   for target in "$MNT/dev/pts" "$MNT/dev" "$MNT/proc" "$MNT/sys" "$MNT/run"; do
     if mountpoint -q "$target"; then
-      umount -lf "$target"
+      umount "$target" || umount -lf "$target"
     fi
   done
   if [[ -f "$MNT/etc/resolv.conf.omarchy-bak" ]]; then
@@ -88,9 +89,21 @@ cleanup() {
     rm -f "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.omarchy-empty"
   fi
   rm -rf "$MNT/tmp/omarchy-pipa"
+  sync
   if mountpoint -q "$MNT"; then
-    umount -lf "$MNT"
+    for attempt in 1 2 3 4 5; do
+      if umount "$MNT"; then
+        break
+      fi
+      sleep 1
+      sync
+    done
+    if mountpoint -q "$MNT"; then
+      echo "WARNING: Clean umount failed after 5 attempts; falling back to lazy umount." >&2
+      umount -lf "$MNT"
+    fi
   fi
+  sync
 }
 trap cleanup EXIT
 
