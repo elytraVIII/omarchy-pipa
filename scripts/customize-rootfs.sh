@@ -303,30 +303,47 @@ if [[ -d /etc/sudoers.d ]]; then
   chmod 0440 /etc/sudoers.d/10-wheel
 fi
 
-# Install Xiaomi Pad 6 Hyprland overrides into /etc/skel and DEFAULT_USER
-install -D -m 0644 /tmp/omarchy-pipa/pipa-hyprland.conf /etc/skel/.config/hypr/pipa-hyprland.conf
-if [[ ! -f /etc/skel/.config/hypr/hyprland.conf ]]; then
-  cat > /etc/skel/.config/hypr/hyprland.conf <<'HYPR_EOF'
-# Entry Hyprland config for Omarchy on Xiaomi Pad 6 (pipa)
-source = ~/.config/hypr/pipa-hyprland.conf
-
-# Upstream Omarchy default terminal & tiny shell components
-exec-once = omarchy-tiny-status
-bind = SUPER, Return, exec, foot
-bind = SUPER, Space, exec, omarchy-tiny-launcher
-bind = SUPER, W, killactive
-bind = SUPER SHIFT, E, exit
-HYPR_EOF
+# Wire up upstream Omarchy environment, user configs, and default theme
+OMARCHY_DIR="/usr/share/omarchy"
+if [[ ! -d "$OMARCHY_DIR/default/hypr" && -d /opt/omarchy/default/hypr ]]; then
+  OMARCHY_DIR="/opt/omarchy"
 fi
+
+cat > /etc/profile.d/omarchy.sh <<OMARCHY_ENV_EOF
+export OMARCHY_PATH="${OMARCHY_DIR}"
+export PATH="${OMARCHY_DIR}/bin:\$PATH"
+OMARCHY_ENV_EOF
+chmod 0644 /etc/profile.d/omarchy.sh
+if ! grep -q '^OMARCHY_PATH=' /etc/environment 2>/dev/null; then
+  echo "OMARCHY_PATH=${OMARCHY_DIR}" >> /etc/environment
+fi
+
+# Seed real upstream Omarchy config tree into /etc/skel/.config and DEFAULT_USER
+if [[ -d "${OMARCHY_DIR}/config" ]]; then
+  echo "[chroot] Seeding upstream Omarchy config from ${OMARCHY_DIR}/config"
+  mkdir -p /etc/skel/.config
+  cp -a "${OMARCHY_DIR}/config/." /etc/skel/.config/
+fi
+# Keep pipa-hyprland.conf as reference without overriding Omarchy's hyprland.lua
+install -D -m 0644 /tmp/omarchy-pipa/pipa-hyprland.conf /etc/skel/.config/hypr/pipa-hyprland.conf
+rm -f /etc/skel/.config/hypr/hyprland.conf
 
 USER_HOME="$(getent passwd "$DEFAULT_USER" | cut -d: -f6)"
 if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
-  mkdir -p "$USER_HOME/.config/hypr"
-  cp -f /tmp/omarchy-pipa/pipa-hyprland.conf "$USER_HOME/.config/hypr/pipa-hyprland.conf"
-  if [[ ! -f "$USER_HOME/.config/hypr/hyprland.conf" ]]; then
-    cp -f /etc/skel/.config/hypr/hyprland.conf "$USER_HOME/.config/hypr/hyprland.conf"
+  mkdir -p "$USER_HOME/.config"
+  if [[ -d "${OMARCHY_DIR}/config" ]]; then
+    cp -a "${OMARCHY_DIR}/config/." "$USER_HOME/.config/"
   fi
+  install -D -m 0644 /tmp/omarchy-pipa/pipa-hyprland.conf "$USER_HOME/.config/hypr/pipa-hyprland.conf"
+  rm -f "$USER_HOME/.config/hypr/hyprland.conf"
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
+
+  # Seed Omarchy default theme headlessly (same script Omarchy's ISO runs)
+  if [[ -f "${OMARCHY_DIR}/install/user/theme.sh" ]]; then
+    echo "[chroot] Seeding Omarchy default theme for ${DEFAULT_USER}"
+    su - "$DEFAULT_USER" -c "HOME='${USER_HOME}' OMARCHY_PATH='${OMARCHY_DIR}' PATH='${OMARCHY_DIR}/bin:/usr/local/bin:/usr/bin:/bin' OMARCHY_SETUP_CONTEXT=iso-chroot bash '${OMARCHY_DIR}/install/user/theme.sh'" || \
+      echo "[chroot] WARNING: Omarchy headless theme seeding exited non-zero; user can run it on first boot."
+  fi
 
   # Configure direct GUI auto-login via greetd (preferred) or tty1 fallback
   if [[ "$AUTO_LOGIN" == "1" ]]; then
