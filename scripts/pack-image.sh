@@ -121,6 +121,16 @@ rm -f "$OUT_DIR/UNSPLIT_SHA256SUMS"
 split_if_large "$OUT_DIR/omarchy-pipa-rootfs.img.zst"
 split_if_large "$OUT_DIR/omarchy-pipa-rootfs.simg"
 
+# Include merge helper alongside release assets when any file was split
+shopt -s nullglob
+SPLIT_FILES=("$OUT_DIR"/*.part-00)
+shopt -u nullglob
+if [[ "${#SPLIT_FILES[@]}" -gt 0 && -f "$SCRIPT_DIR/merge-parts.sh" ]]; then
+  echo "==> Copying merge-parts.sh -> $OUT_DIR/merge-parts.sh"
+  cp -f "$SCRIPT_DIR/merge-parts.sh" "$OUT_DIR/merge-parts.sh"
+  chmod +x "$OUT_DIR/merge-parts.sh"
+fi
+
 echo "==> Generating SHA256SUMS..."
 (
   cd "$OUT_DIR"
