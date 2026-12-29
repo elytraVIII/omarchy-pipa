@@ -6,19 +6,21 @@ Automated build scripts and GitHub Actions workflows for layering **Omarchy** (A
 
 ## Screenshots
 
-![Omarchy on Xiaomi Pad 6 with omarchy-osk](screenshots/demo.gif)
+![Omarchy on Xiaomi Pad 6 demo](screenshots/demo.gif)
 
-| Desktop & Floating OSK Circle | Auto-Tucked Circle |
+| Home Screen | Omarchy Menu (`Super+Space`) |
 | --- | --- |
-| ![Desktop with floating OSK circle](screenshots/01-fab-active.png) | ![Auto-tucked OSK circle](screenshots/02-fab-tucked.png) |
+| ![Omarchy home screen](screenshots/01-desktop.png) | ![Omarchy menu](screenshots/02-omarchy-menu.png) |
 
-| On-Screen Keyboard (`omarchy-osk`) | Sticky `Super` Modifier |
+| Keybindings (`Super+K`) | Theme Switcher (`Super+Ctrl+T`) |
 | --- | --- |
-| ![On-screen keyboard open](screenshots/03-keyboard-open.png) | ![Sticky Super active](screenshots/04-keyboard-super.png) |
+| ![Keybindings menu](screenshots/03-keybindings.png) | ![Theme switcher](screenshots/04-theme-menu.png) |
 
-| With Terminal (`foot`) | Always On Top of Overlays (`omarchy-menu`) |
-| --- | --- |
-| ![Keyboard with foot terminal](screenshots/05-keyboard-terminal.png) | ![Keyboard above omarchy-menu](screenshots/06-keyboard-menu.png) |
+| System Info (`fastfetch`) |
+| --- |
+| ![fastfetch on Xiaomi Pad 6](screenshots/05-terminal.png) |
+
+*(For on-screen keyboard screenshots, see [elytraVIII/omarchy-osk](https://github.com/elytraVIII/omarchy-osk).)*
 
 ## Repository Layout
 
