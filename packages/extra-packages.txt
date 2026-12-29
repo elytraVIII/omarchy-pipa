@@ -1,97 +1,14 @@
-# Packages installed into the Xiaomi Pad 6 (pipa) Arch Linux ARM rootfs
-# Lines starting with '#' and blank lines are ignored.
-# customize-rootfs.sh installs available packages gracefully and logs any missing ones.
+# pipa-specific hardware additions only.
+# Desktop, CLI, and app defaults are pulled directly from upstream omacom/omarchy
+# (install/omarchy-base.packages + install/omarchy-aarch64.packages, minus
+# install/omarchy-x86_64-only.packages) inside scripts/customize-rootfs.sh.
 
-# --- Core Wayland / Hyprland / Omarchy Desktop ---
-hyprland
-hyprlock
-hypridle
-hyprpaper
-xdg-desktop-portal
-xdg-desktop-portal-hyprland
-xdg-desktop-portal-gtk
-quickshell
-waybar
-mako
-wofi
-alacritty
-wl-clipboard
-cliphist
-grim
-slurp
-brightnessctl
-playerctl
-swaybg
-polkit
-polkit-gnome
-thunar
-imv
-mpv
-blueman
-pamixer
-
-# --- Tablet & Sensor Support ---
-iio-sensor-proxy
-libinput
-seatd
-
-# --- Audio (PipeWire) ---
-pipewire
-pipewire-pulse
-pipewire-alsa
-wireplumber
-pavucontrol
-
-# --- Graphics (Adreno 650 / Freedreno) ---
-mesa
+# From upstream omarchy-aarch64-qualcomm.packages (excluding Windows-laptop-only
+# qcom-firmware-extract, systemd-ukify, systemd-stub-omarchy, and linux-firmware-qcom
+# so pipa's own firmware/boot.img are not overridden).
 vulkan-freedreno
-vulkan-icd-loader
-mesa-utils
+pipewire-libcamera
+wf-recorder
 
-# --- Networking, Bluetooth & Power ---
-networkmanager
-network-manager-applet
-bluez
-bluez-utils
-upower
-openssh
-udisks2
-iproute2
-iputils
-usbutils
-pciutils
-ca-certificates
-
-# --- Omarchy CLI & Developer Essentials ---
-git
-neovim
-nano
-tmux
-less
-man-db
-man-pages
-which
-rsync
-tree
-lsof
-dosfstools
-e2fsprogs
-ripgrep
-fd
-fzf
-bat
-eza
-btop
-fastfetch
-jq
-curl
-wget
-unzip
-zstd
-tar
-sudo
-
-# --- Fonts ---
-ttf-jetbrains-mono-nerd
-noto-fonts
-noto-fonts-emoji
+# Tablet accelerometer / auto-rotation support
+iio-sensor-proxy

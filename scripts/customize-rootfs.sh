@@ -13,8 +13,8 @@ set -euo pipefail
 # Environment overrides:
 #   OMARCHY_CHANNEL    Omarchy repo channel: edge|rc|stable (default: edge)
 #   OMARCHY_REPO       Upstream Omarchy git repo (default: https://github.com/omacom/omarchy.git)
-#   OMARCHY_REF        Branch or tag to clone into /opt/omarchy (default: master)
-#   ROOTFS_EXTRA_SIZE  Extra space to append to rootfs.img before installing (default: 8G)
+#   OMARCHY_REF        Branch or tag to clone into /opt/omarchy (default: quattro)
+#   ROOTFS_EXTRA_SIZE  Extra space to append to rootfs.img before installing (default: 14G)
 #   DEFAULT_USER       Non-root user to ensure exists (default: omarchy)
 #   DEFAULT_PASSWORD   Initial password for DEFAULT_USER (default: omarchy)
 #   AUTO_LOGIN         Set to 1 (default) to auto-login on tty1 and start Hyprland
@@ -27,8 +27,8 @@ WORK_DIR="${WORK_DIR:-$REPO_ROOT/work}"
 
 OMARCHY_CHANNEL="${OMARCHY_CHANNEL:-edge}"
 OMARCHY_REPO="${OMARCHY_REPO:-https://github.com/omacom/omarchy.git}"
-OMARCHY_REF="${OMARCHY_REF:-master}"
-ROOTFS_EXTRA_SIZE="${ROOTFS_EXTRA_SIZE:-8G}"
+OMARCHY_REF="${OMARCHY_REF:-quattro}"
+ROOTFS_EXTRA_SIZE="${ROOTFS_EXTRA_SIZE:-14G}"
 DEFAULT_USER="${DEFAULT_USER:-omarchy}"
 DEFAULT_PASSWORD="${DEFAULT_PASSWORD:-omarchy}"
 AUTO_LOGIN="${AUTO_LOGIN:-1}"
@@ -181,36 +181,82 @@ if pacman -Si omarchy/omarchy-keyring >/dev/null 2>&1; then
   pacman -S --noconfirm --needed omarchy/omarchy-keyring || true
 fi
 
-# Install packages listed in extra-packages.txt gracefully
+# Clone upstream Omarchy repository first so we install its exact default package lists
+if [[ "$SKIP_OMARCHY_CLONE" != "1" ]]; then
+  if ! command -v git >/dev/null 2>&1; then
+    pacman -S --noconfirm --needed git
+  fi
+  if [[ ! -d /opt/omarchy/.git ]]; then
+    echo "[chroot] Cloning ${OMARCHY_REPO} (${OMARCHY_REF}) -> /opt/omarchy"
+    git clone --depth 1 --branch "$OMARCHY_REF" "$OMARCHY_REPO" /opt/omarchy || \
+      git clone --depth 1 "$OMARCHY_REPO" /opt/omarchy || \
+      echo "[chroot] WARNING: Failed to clone Omarchy repo."
+  fi
+fi
+
+# Build package list from upstream Omarchy defaults + pipa hardware additions
 MISSING_LOG=/tmp/omarchy-pipa/missing-packages.txt
 INSTALLED_LOG=/tmp/omarchy-pipa/installed-packages.txt
 : > "$MISSING_LOG"
 : > "$INSTALLED_LOG"
 
-mapfile -t PKGS < <(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' /tmp/omarchy-pipa/extra-packages.txt)
+strip_pkgs() {
+  sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1"
+}
 
-echo "[chroot] Installing ${#PKGS[@]} requested packages..."
+declare -A EXCLUDED=()
+if [[ -f /opt/omarchy/install/omarchy-x86_64-only.packages ]]; then
+  while IFS= read -r p; do
+    EXCLUDED["$p"]=1
+  done < <(strip_pkgs /opt/omarchy/install/omarchy-x86_64-only.packages)
+fi
+
+declare -A SEEN=()
+PKGS=()
+add_pkgs_from_file() {
+  local file="$1"
+  [[ -f "$file" ]] || return 0
+  echo "[chroot] Reading package list: $file"
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    [[ -n "${EXCLUDED[$p]:-}" ]] && continue
+    if [[ -z "${SEEN[$p]:-}" ]]; then
+      SEEN["$p"]=1
+      PKGS+=("$p")
+    fi
+  done < <(strip_pkgs "$file")
+}
+
+add_pkgs_from_file /opt/omarchy/install/omarchy-base.packages
+add_pkgs_from_file /opt/omarchy/install/omarchy-aarch64.packages
+add_pkgs_from_file /tmp/omarchy-pipa/extra-packages.txt
+
+# Filter to packages present in configured repos (fast lookup via pacman -Ssq / -Si)
+AVAILABLE_PKGS=()
+echo "[chroot] Resolving ${#PKGS[@]} requested packages against configured repos..."
 for pkg in "${PKGS[@]}"; do
   if pacman -Si "$pkg" >/dev/null 2>&1; then
-    if pacman -S --noconfirm --needed "$pkg"; then
-      echo "$pkg" >> "$INSTALLED_LOG"
-    else
-      echo "[chroot] WARNING: Failed to install $pkg"
-      echo "$pkg (install failed)" >> "$MISSING_LOG"
-    fi
+    AVAILABLE_PKGS+=("$pkg")
   else
     echo "[chroot] WARNING: Package not found in repos: $pkg"
     echo "$pkg (not found)" >> "$MISSING_LOG"
   fi
 done
 
-# Optionally clone upstream Omarchy repository into /opt/omarchy
-if [[ "$SKIP_OMARCHY_CLONE" != "1" ]] && command -v git >/dev/null 2>&1; then
-  if [[ ! -d /opt/omarchy/.git ]]; then
-    echo "[chroot] Cloning ${OMARCHY_REPO} (${OMARCHY_REF}) -> /opt/omarchy"
-    git clone --depth 1 --branch "$OMARCHY_REF" "$OMARCHY_REPO" /opt/omarchy || \
-      git clone --depth 1 "$OMARCHY_REPO" /opt/omarchy || \
-      echo "[chroot] WARNING: Failed to clone Omarchy repo."
+echo "[chroot] Installing ${#AVAILABLE_PKGS[@]} available packages (batch first, per-package fallback)..."
+if [[ "${#AVAILABLE_PKGS[@]}" -gt 0 ]]; then
+  if pacman -S --noconfirm --needed "${AVAILABLE_PKGS[@]}"; then
+    printf '%s\n' "${AVAILABLE_PKGS[@]}" >> "$INSTALLED_LOG"
+  else
+    echo "[chroot] WARNING: Batch install encountered an error; retrying per package..."
+    for pkg in "${AVAILABLE_PKGS[@]}"; do
+      if pacman -S --noconfirm --needed "$pkg"; then
+        echo "$pkg" >> "$INSTALLED_LOG"
+      else
+        echo "[chroot] WARNING: Failed to install $pkg"
+        echo "$pkg (install failed)" >> "$MISSING_LOG"
+      fi
+    done
   fi
 fi
 
@@ -235,11 +281,10 @@ if [[ ! -f /etc/skel/.config/hypr/hyprland.conf ]]; then
 # Entry Hyprland config for Omarchy on Xiaomi Pad 6 (pipa)
 source = ~/.config/hypr/pipa-hyprland.conf
 
-# Launch terminal and bar
-exec-once = waybar
-exec-once = mako
-bind = SUPER, Return, exec, alacritty
-bind = SUPER, Space, exec, wofi --show drun
+# Upstream Omarchy default terminal & tiny shell components
+exec-once = omarchy-tiny-status
+bind = SUPER, Return, exec, foot
+bind = SUPER, Space, exec, omarchy-tiny-launcher
 bind = SUPER, W, killactive
 bind = SUPER SHIFT, E, exit
 HYPR_EOF
