@@ -68,6 +68,8 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 | `AUTO_LOGIN` | `1` | Auto-login `DEFAULT_USER` on `tty1` and auto-start Hyprland |
 | `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
 | `MINIMIZE_ROOTFS` | `1` | Run `resize2fs -M` before compressing |
+| `ZSTD_LEVEL` | `19` | Compression level for `omarchy-pipa-rootfs.img.zst` |
+| `CREATE_SPARSE` | `0` | Set to `1` to also emit an Android sparse `.simg` (doubles download size) |
 | `ENABLE_SPLIT` / `SPLIT_SIZE` | `1` / `1900M` | Split output files over `1900M` into `.part-00`, `.part-01`, ... for GitHub Releases' 2 GiB limit |
 
 ## Default Image Notes
@@ -93,7 +95,7 @@ Exact partition names depend on whether you use a dual-boot/UEFI layout or a ded
    ./out/merge-parts.sh
    ```
    *(Or manually: `cat out/omarchy-pipa-rootfs.img.zst.part-* > out/omarchy-pipa-rootfs.img.zst && sha256sum -c out/UNSPLIT_SHA256SUMS --ignore-missing`)*
-3. Decompress the rootfs (unless flashing the sparse `.simg`, which can be reassembled the same way if split):
+3. Decompress the rootfs (if you need an Android sparse image for `fastboot`, convert it locally afterward with `img2simg omarchy-pipa-rootfs.img omarchy-pipa-rootfs.simg`):
    ```bash
    zstd -d out/omarchy-pipa-rootfs.img.zst
    ```

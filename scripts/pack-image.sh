@@ -8,8 +8,8 @@ set -euo pipefail
 #
 # Environment overrides:
 #   MINIMIZE_ROOTFS   Set to 1 (default) to shrink ext4 with resize2fs -M before compressing
-#   ZSTD_LEVEL        Compression level for zstd (default: 10)
-#   CREATE_SPARSE     Set to 1 to also emit an Android sparse image via img2simg (default: 1)
+#   ZSTD_LEVEL        Compression level for zstd (default: 19)
+#   CREATE_SPARSE     Set to 1 to also emit an Android sparse image via img2simg (default: 0)
 #   ENABLE_SPLIT      Set to 1 (default) to split output files larger than SPLIT_SIZE
 #   SPLIT_SIZE        Max part size when splitting for GitHub Releases (default: 1900M)
 
@@ -18,8 +18,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORK_DIR="${WORK_DIR:-$REPO_ROOT/work}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/out}"
 MINIMIZE_ROOTFS="${MINIMIZE_ROOTFS:-1}"
-ZSTD_LEVEL="${ZSTD_LEVEL:-10}"
-CREATE_SPARSE="${CREATE_SPARSE:-1}"
+ZSTD_LEVEL="${ZSTD_LEVEL:-19}"
+CREATE_SPARSE="${CREATE_SPARSE:-0}"
 ENABLE_SPLIT="${ENABLE_SPLIT:-1}"
 SPLIT_SIZE="${SPLIT_SIZE:-1900M}"
 
