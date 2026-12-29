@@ -10,6 +10,8 @@ set -euo pipefail
 #   MINIMIZE_ROOTFS   Set to 1 (default) to shrink ext4 with resize2fs -M before compressing
 #   ZSTD_LEVEL        Compression level for zstd (default: 10)
 #   CREATE_SPARSE     Set to 1 to also emit an Android sparse image via img2simg (default: 1)
+#   ENABLE_SPLIT      Set to 1 (default) to split output files larger than SPLIT_SIZE
+#   SPLIT_SIZE        Max part size when splitting for GitHub Releases (default: 1900M)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -18,6 +20,8 @@ OUT_DIR="${OUT_DIR:-$REPO_ROOT/out}"
 MINIMIZE_ROOTFS="${MINIMIZE_ROOTFS:-1}"
 ZSTD_LEVEL="${ZSTD_LEVEL:-10}"
 CREATE_SPARSE="${CREATE_SPARSE:-1}"
+ENABLE_SPLIT="${ENABLE_SPLIT:-1}"
+SPLIT_SIZE="${SPLIT_SIZE:-1900M}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,7 +34,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -84,6 +88,38 @@ for log in installed-packages.txt missing-packages.txt pacman-Q.txt; do
     cp -f "$WORK_DIR/logs/$log" "$OUT_DIR/$log"
   fi
 done
+
+split_if_large() {
+  local target="$1"
+  [[ -f "$target" ]] || return 0
+  [[ "$ENABLE_SPLIT" == "1" ]] || return 0
+
+  local max_bytes
+  if command -v numfmt >/dev/null 2>&1; then
+    max_bytes="$(numfmt --from=iec "$SPLIT_SIZE")"
+  else
+    max_bytes=$((1900 * 1024 * 1024))
+  fi
+
+  local file_bytes
+  file_bytes="$(stat -c%s "$target")"
+  if (( file_bytes > max_bytes )); then
+    echo "==> $(basename "$target") is ${file_bytes} bytes (> ${SPLIT_SIZE}); splitting into parts..."
+    (
+      cd "$(dirname "$target")"
+      local base
+      base="$(basename "$target")"
+      sha256sum "$base" >> UNSPLIT_SHA256SUMS
+      split -b "$SPLIT_SIZE" -d -a 2 "$base" "${base}.part-"
+      rm -f "$base"
+    )
+  fi
+}
+
+# Remove stale unsplit checksum file before checking
+rm -f "$OUT_DIR/UNSPLIT_SHA256SUMS"
+split_if_large "$OUT_DIR/omarchy-pipa-rootfs.img.zst"
+split_if_large "$OUT_DIR/omarchy-pipa-rootfs.simg"
 
 echo "==> Generating SHA256SUMS..."
 (

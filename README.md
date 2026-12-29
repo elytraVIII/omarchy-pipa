@@ -67,6 +67,7 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 | `AUTO_LOGIN` | `1` | Auto-login `DEFAULT_USER` on `tty1` and auto-start Hyprland |
 | `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
 | `MINIMIZE_ROOTFS` | `1` | Run `resize2fs -M` before compressing |
+| `ENABLE_SPLIT` / `SPLIT_SIZE` | `1` / `1900M` | Split output files over `1900M` into `.part-00`, `.part-01`, ... for GitHub Releases' 2 GiB limit |
 
 ## Default Image Notes
 
@@ -85,15 +86,21 @@ Exact partition names depend on whether you use a dual-boot/UEFI layout or a ded
    ```bash
    sha256sum -c out/SHA256SUMS
    ```
-2. Decompress the rootfs (unless flashing the sparse `.simg`):
+2. If the rootfs was split into parts (for GitHub Releases' 2 GiB limit), reassemble it first:
+   ```bash
+   cat out/omarchy-pipa-rootfs.img.zst.part-* > out/omarchy-pipa-rootfs.img.zst
+   # Optional: verify reassembled file against UNSPLIT_SHA256SUMS
+   sha256sum -c out/UNSPLIT_SHA256SUMS --ignore-missing
+   ```
+3. Decompress the rootfs (unless flashing the sparse `.simg`, which can be reassembled the same way if split):
    ```bash
    zstd -d out/omarchy-pipa-rootfs.img.zst
    ```
-3. Boot into Fastboot mode (**Volume Down + Power**) and test the kernel safely first:
+4. Boot into Fastboot mode (**Volume Down + Power**) and test the kernel safely first:
    ```bash
    fastboot boot out/boot.img
    ```
-4. Once your Linux partition is prepared (see upstream `pipa` partitioning guides), flash the rootfs image to that partition (do **not** overwrite Android partitions unless you intend to replace Android).
+5. Once your Linux partition is prepared (see upstream `pipa` partitioning guides), flash the rootfs image to that partition (do **not** overwrite Android partitions unless you intend to replace Android).
 
 ## Upstream Credits
 
