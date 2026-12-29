@@ -187,10 +187,23 @@ fi
 pacman-key --lsign-key "$OMARCHY_KEY" || \
   echo "[chroot] WARNING: Could not locally sign Omarchy GPG key."
 
-# Append [omarchy] repo if not already configured
+# Add [omarchy] repo ahead of [core]/[extra] so Omarchy packages (e.g.
+# quickshell) take precedence over Arch's older copies, while keeping
+# [pipa-alarm] first for device-specific kernel/mesa packages.
 if ! grep -q '^\[omarchy\]' /etc/pacman.conf; then
-  printf '\n' >> /etc/pacman.conf
-  cat /tmp/omarchy-pipa/pacman-omarchy.conf.snippet >> /etc/pacman.conf
+  python3 - <<'PACMAN_PY'
+from pathlib import Path
+conf = Path("/etc/pacman.conf")
+snippet = Path("/tmp/omarchy-pipa/pacman-omarchy.conf.snippet").read_text().strip() + "\n\n"
+text = conf.read_text()
+for anchor in ("\n[core]\n", "\n[extra]\n"):
+    idx = text.find(anchor)
+    if idx != -1:
+        conf.write_text(text[:idx + 1] + snippet + text[idx + 1:])
+        break
+else:
+    conf.write_text(text.rstrip("\n") + "\n\n" + snippet)
+PACMAN_PY
 fi
 
 # Disable pacman's alpm/Landlock download sandbox on linux-pipa (matches PKGBUILDs-pipa)
