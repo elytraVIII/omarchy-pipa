@@ -10,5 +10,11 @@
 pipewire-libcamera
 wf-recorder
 
+# Core Omarchy meta-packages (omarchy-iso installs these alongside omarchy-base.packages;
+# provides /usr/share/omarchy, omarchy-theme-core, settings, and theme wallpapers).
+omarchy
+omarchy-settings
+omarchy-themes-backgrounds
+
 # Tablet accelerometer / auto-rotation support
 iio-sensor-proxy
