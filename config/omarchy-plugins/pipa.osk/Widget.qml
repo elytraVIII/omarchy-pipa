@@ -33,6 +33,16 @@ BarWidget {
   readonly property color keyBorder: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.16)
   readonly property string uiFont: Commons.Style.fontFamily || "monospace"
   readonly property string ydotoolSocket: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/.ydotool_socket"
+  readonly property string insetFilePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-osk-height"
+  readonly property int keyboardHeight: 336
+
+  function writeInset(px) {
+    Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", String(px), root.insetFilePath])
+  }
+
+  onKeyboardOpenChanged: root.writeInset(root.keyboardOpen ? root.keyboardHeight : 0)
+  Component.onCompleted: root.writeInset(root.keyboardOpen ? root.keyboardHeight : 0)
+  Component.onDestruction: root.writeInset(0)
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -222,17 +232,16 @@ BarWidget {
       { lower: "/", upper: "?", code: 53, type: "char", sym: true, w: 1.0 },
       { label: "⇧", type: "mod", mod: "shift", w: 1.6, modStyle: true }
     ],
-    // Row 5: Modifiers, space, arrows, close
+    // Row 5: Modifiers, space, arrows
     [
       { label: "Ctrl",  type: "mod", mod: "ctrl",  w: 1.3, modStyle: true },
       { label: "Super", type: "mod", mod: "super", w: 1.3, modStyle: true },
       { label: "Alt",   type: "mod", mod: "alt",   w: 1.2, modStyle: true },
-      { label: "Space", type: "key", code: 57, w: 5.5 },
+      { label: "Space", type: "key", code: 57, w: 7.0 },
       { label: "←",     type: "key", code: 105, w: 1.0, modStyle: true },
       { label: "↓",     type: "key", code: 108, w: 1.0, modStyle: true },
       { label: "↑",     type: "key", code: 103, w: 1.0, modStyle: true },
-      { label: "→",     type: "key", code: 106, w: 1.0, modStyle: true },
-      { label: "Hide",  type: "close", w: 1.5, closeStyle: true }
+      { label: "→",     type: "key", code: 106, w: 1.0, modStyle: true }
     ]
   ]
 
@@ -362,7 +371,7 @@ BarWidget {
       right: true
     }
 
-    implicitHeight: 336
+    implicitHeight: root.keyboardHeight
 
     WlrLayershell.namespace: "omarchy-osk"
     WlrLayershell.layer: WlrLayer.Overlay
