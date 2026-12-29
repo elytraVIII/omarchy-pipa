@@ -1,0 +1,117 @@
+name: Build Omarchy for Xiaomi Pad 6 (pipa)
+
+on:
+  workflow_dispatch:
+    inputs:
+      omarchy_channel:
+        description: "Omarchy pacman repo channel (edge recommended for aarch64)"
+        required: true
+        default: "edge"
+        type: choice
+        options:
+          - edge
+          - rc
+          - stable
+      pipa_base_repo:
+        description: "GitHub repo providing base Arch Linux ARM boot.img and rootfs"
+        required: true
+        default: "maakiopus/pipa-alarm"
+        type: string
+      pipa_release_tag:
+        description: "Release tag to fetch ('latest' for newest)"
+        required: true
+        default: "latest"
+        type: string
+      rootfs_extra_size:
+        description: "Extra space added to rootfs before installing packages"
+        required: true
+        default: "8G"
+        type: string
+      default_user:
+        description: "Default non-root username inside the image"
+        required: true
+        default: "omarchy"
+        type: string
+      skip_omarchy_clone:
+        description: "Skip cloning omacom/omarchy into /opt/omarchy"
+        required: false
+        default: false
+        type: boolean
+      create_release:
+        description: "Publish built images as a GitHub Release"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "config/**"
+      - "packages/**"
+      - "scripts/**"
+      - ".github/workflows/build-omarchy-pipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-image:
+    # Native ARM64 GitHub-hosted runner (no slow QEMU emulation needed)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+
+    env:
+      OMARCHY_CHANNEL: ${{ inputs.omarchy_channel || 'edge' }}
+      PIPA_BASE_REPO: ${{ inputs.pipa_base_repo || 'maakiopus/pipa-alarm' }}
+      PIPA_RELEASE_TAG: ${{ inputs.pipa_release_tag || 'latest' }}
+      ROOTFS_EXTRA_SIZE: ${{ inputs.rootfs_extra_size || '8G' }}
+      DEFAULT_USER: ${{ inputs.default_user || 'omarchy' }}
+      SKIP_OMARCHY_CLONE: ${{ inputs.skip_omarchy_clone && '1' || '0' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check runner architecture and install host tools
+        run: |
+          uname -a
+          df -h
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            android-sdk-libsparse-utils curl dosfstools e2fsprogs file gzip jq parted xz-utils zstd
+
+      - name: Fetch base Arch Linux ARM image for pipa
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/fetch-pipa-base.sh --work-dir work
+
+      - name: Customize rootfs with Omarchy stack
+        run: |
+          sudo env \
+            OMARCHY_CHANNEL="$OMARCHY_CHANNEL" \
+            ROOTFS_EXTRA_SIZE="$ROOTFS_EXTRA_SIZE" \
+            DEFAULT_USER="$DEFAULT_USER" \
+            SKIP_OMARCHY_CLONE="$SKIP_OMARCHY_CLONE" \
+            ./scripts/customize-rootfs.sh --work-dir work
+
+      - name: Pack and checksum final images
+        run: |
+          sudo ./scripts/pack-image.sh --work-dir work --out-dir out
+          sudo chown -R "$(id -u):$(id -g)" out
+
+      - name: Upload built image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omarchy-pipa-${{ github.run_number }}
+          path: out/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: omarchy-pipa-${{ github.run_number }}
+          name: "Omarchy for Xiaomi Pad 6 (pipa) #${{ github.run_number }}"
+          files: out/*
+          generate_release_notes: true

@@ -1,0 +1,174 @@
+name: Build Xiaomi Pad 6 (pipa) Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "Mainline Linux kernel git repository for pipa"
+        required: true
+        default: "https://github.com/pipa-mainline/linux.git"
+        type: string
+      kernel_ref:
+        description: "Branch, tag, or commit (leave blank for repo default branch)"
+        required: false
+        default: ""
+        type: string
+      defconfig:
+        description: "Kernel defconfig target (space-separated fragments allowed)"
+        required: true
+        default: "sm8250_defconfig"
+        type: string
+      dtb_path:
+        description: "Relative DTB path under arch/arm64/boot/dts/"
+        required: true
+        default: "qcom/sm8250-xiaomi-pipa.dtb"
+        type: string
+      header_version:
+        description: "Android boot image header version (2 embeds DTB; 3/4 appends DTB to Image.gz)"
+        required: true
+        default: "2"
+        type: choice
+        options:
+          - "2"
+          - "3"
+          - "4"
+      kernel_cmdline:
+        description: "Kernel command line for boot.img"
+        required: true
+        default: "root=PARTLABEL=linux rw rootwait clk_ignore_unused pd_ignore_unused console=tty0"
+        type: string
+      create_release:
+        description: "Attach built artifacts to a GitHub Release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    env:
+      KERNEL_REPO: ${{ inputs.kernel_repo }}
+      KERNEL_REF: ${{ inputs.kernel_ref }}
+      DEFCONFIG: ${{ inputs.defconfig }}
+      DTB_PATH: ${{ inputs.dtb_path }}
+      HEADER_VERSION: ${{ inputs.header_version }}
+      KERNEL_CMDLINE: ${{ inputs.kernel_cmdline }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install cross-compilation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio flex gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            git kmod libelf-dev libncurses-dev libssl-dev lz4 python3 rsync zstd
+
+      - name: Clone kernel source
+        run: |
+          if [ -n "$KERNEL_REF" ]; then
+            git clone --depth 1 --branch "$KERNEL_REF" "$KERNEL_REPO" linux-src
+          else
+            git clone --depth 1 "$KERNEL_REPO" linux-src
+          fi
+
+      - name: Fetch AOSP mkbootimg tool
+        run: |
+          git clone --depth 1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg-tools
+
+      - name: Configure and build kernel, DTBs, and modules
+        working-directory: linux-src
+        run: |
+          set -euo pipefail
+          # Fallback gracefully to upstream defconfig if custom defconfig is absent
+          read -r -a CFG_ARRAY <<< "$DEFCONFIG"
+          if [ ! -f "arch/arm64/configs/${CFG_ARRAY[0]}" ]; then
+            echo "::warning::Config ${CFG_ARRAY[0]} not found; falling back to defconfig"
+            CFG_ARRAY=("defconfig")
+          fi
+
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out "${CFG_ARRAY[@]}"
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out -j"$(nproc)" Image.gz dtbs modules
+
+          mkdir -p "$GITHUB_WORKSPACE/out-kernel/modules"
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out \
+            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out-kernel/modules" \
+            INSTALL_MOD_STRIP=1 \
+            modules_install
+
+      - name: Package boot.img and kernel artifacts
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/out-kernel"
+          IMAGE_GZ="$GITHUB_WORKSPACE/linux-src/out/arch/arm64/boot/Image.gz"
+          DTB_FILE="$GITHUB_WORKSPACE/linux-src/out/arch/arm64/boot/dts/${DTB_PATH}"
+
+          test -f "$IMAGE_GZ"
+          if [ ! -f "$DTB_FILE" ]; then
+            echo "::error::Expected DTB not found at $DTB_FILE"
+            find "$GITHUB_WORKSPACE/linux-src/out/arch/arm64/boot/dts" -name '*pipa*.dtb' || true
+            exit 1
+          fi
+
+          cp -f "$IMAGE_GZ" "$OUT/Image.gz"
+          cp -f "$DTB_FILE" "$OUT/$(basename "$DTB_FILE")"
+
+          # Create a minimal empty ramdisk for direct-boot layouts
+          : > "$OUT/empty-ramdisk"
+
+          if [ "$HEADER_VERSION" = "2" ]; then
+            python3 mkbootimg-tools/mkbootimg.py \
+              --kernel "$IMAGE_GZ" \
+              --dtb "$DTB_FILE" \
+              --ramdisk "$OUT/empty-ramdisk" \
+              --header_version 2 \
+              --pagesize 4096 \
+              --base 0x00000000 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x01000000 \
+              --tags_offset 0x00000100 \
+              --dtb_offset 0x01f00000 \
+              --cmdline "$KERNEL_CMDLINE" \
+              -o "$OUT/boot.img"
+          else
+            cat "$IMAGE_GZ" "$DTB_FILE" > "$OUT/Image.gz-dtb"
+            python3 mkbootimg-tools/mkbootimg.py \
+              --kernel "$OUT/Image.gz-dtb" \
+              --ramdisk "$OUT/empty-ramdisk" \
+              --header_version "$HEADER_VERSION" \
+              --pagesize 4096 \
+              --cmdline "$KERNEL_CMDLINE" \
+              -o "$OUT/boot.img"
+          fi
+          rm -f "$OUT/empty-ramdisk"
+
+          tar -C "$OUT/modules" -cf - . | zstd -T0 -10 -o "$OUT/modules.tar.zst"
+          rm -rf "$OUT/modules"
+
+          (
+            cd "$OUT"
+            sha256sum -- * > SHA256SUMS
+          )
+          ls -lh "$OUT"
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipa-kernel-${{ github.run_number }}
+          path: out-kernel/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kernel-pipa-${{ github.run_number }}
+          name: "pipa Kernel Build #${{ github.run_number }}"
+          files: out-kernel/*
+          generate_release_notes: true
