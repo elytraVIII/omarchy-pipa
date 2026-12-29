@@ -4,6 +4,22 @@ Automated build scripts and GitHub Actions workflows for layering **Omarchy** (A
 
 > **Warning (Experimental Port):** Flashing custom boot images or Linux rootfs partitions on an Android device carries a risk of data loss or soft-bricking. Always back up your stock `boot`, `vendor_boot`, and `dtbo` partitions before experimenting, and test kernels with `fastboot boot boot.img` before flashing permanently.
 
+## Screenshots
+
+![Omarchy on Xiaomi Pad 6 with omarchy-osk](screenshots/demo.gif)
+
+| Desktop & Floating OSK Circle | Auto-Tucked Circle |
+| --- | --- |
+| ![Desktop with floating OSK circle](screenshots/01-fab-active.png) | ![Auto-tucked OSK circle](screenshots/02-fab-tucked.png) |
+
+| On-Screen Keyboard (`omarchy-osk`) | Sticky `Super` Modifier |
+| --- | --- |
+| ![On-screen keyboard open](screenshots/03-keyboard-open.png) | ![Sticky Super active](screenshots/04-keyboard-super.png) |
+
+| With Terminal (`foot`) | Always On Top of Overlays (`omarchy-menu`) |
+| --- | --- |
+| ![Keyboard with foot terminal](screenshots/05-keyboard-terminal.png) | ![Keyboard above omarchy-menu](screenshots/06-keyboard-menu.png) |
+
 ## Repository Layout
 
 ```text
