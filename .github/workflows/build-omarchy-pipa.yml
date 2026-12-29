@@ -27,6 +27,14 @@ on:
         required: true
         default: "14G"
         type: string
+      rootfs_fs:
+        description: "Target rootfs filesystem (btrfs enables snapper + zstd; ext4 fallback)"
+        required: true
+        default: "btrfs"
+        type: choice
+        options:
+          - btrfs
+          - ext4
       default_user:
         description: "Default non-root username inside the image"
         required: true
@@ -65,6 +73,7 @@ jobs:
       PIPA_BASE_REPO: ${{ inputs.pipa_base_repo || 'maakiopus/pipa-alarm' }}
       PIPA_RELEASE_TAG: ${{ inputs.pipa_release_tag || 'latest' }}
       ROOTFS_EXTRA_SIZE: ${{ inputs.rootfs_extra_size || '14G' }}
+      ROOTFS_FS: ${{ inputs.rootfs_fs || 'btrfs' }}
       DEFAULT_USER: ${{ inputs.default_user || 'omarchy' }}
       SKIP_OMARCHY_CLONE: ${{ inputs.skip_omarchy_clone && '1' || '0' }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,7 +88,7 @@ jobs:
           df -h
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            android-sdk-libsparse-utils curl dosfstools e2fsprogs file gzip jq parted xz-utils zstd
+            android-sdk-libsparse-utils btrfs-progs curl dosfstools e2fsprogs file gzip jq parted rsync xz-utils zstd
 
       - name: Fetch base Arch Linux ARM image for pipa
         run: |
@@ -91,6 +100,7 @@ jobs:
           sudo env \
             OMARCHY_CHANNEL="$OMARCHY_CHANNEL" \
             ROOTFS_EXTRA_SIZE="$ROOTFS_EXTRA_SIZE" \
+            ROOTFS_FS="$ROOTFS_FS" \
             DEFAULT_USER="$DEFAULT_USER" \
             SKIP_OMARCHY_CLONE="$SKIP_OMARCHY_CLONE" \
             ./scripts/customize-rootfs.sh --work-dir work

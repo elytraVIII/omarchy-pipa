@@ -85,8 +85,15 @@ fi
 
 [[ -f "$ROOTFS_IMG" ]] || { echo "ERROR: Missing rootfs image: $ROOTFS_IMG" >&2; exit 1; }
 
-# Confirm ext4 label matches boot.img cmdline (root=LABEL=arch_rootfs)
-if command -v e2label >/dev/null 2>&1; then
+# Confirm filesystem label matches boot.img cmdline (root=LABEL=arch_rootfs)
+if command -v blkid >/dev/null 2>&1; then
+  FS_LABEL="$(blkid -s LABEL -o value "$ROOTFS_IMG" 2>/dev/null || true)"
+  FS_TYPE="$(blkid -s TYPE -o value "$ROOTFS_IMG" 2>/dev/null || true)"
+  echo ">>> Rootfs filesystem: ${FS_TYPE:-<unknown>}, label: ${FS_LABEL:-<unknown>}"
+  if [[ -n "$FS_LABEL" && "$FS_LABEL" != "arch_rootfs" ]]; then
+    echo "WARNING: boot.img expects root=LABEL=arch_rootfs, but image label is '$FS_LABEL'." >&2
+  fi
+elif command -v e2label >/dev/null 2>&1; then
   FS_LABEL="$(e2label "$ROOTFS_IMG" 2>/dev/null || true)"
   echo ">>> Rootfs ext4 label: ${FS_LABEL:-<unknown>}"
   if [[ -n "$FS_LABEL" && "$FS_LABEL" != "arch_rootfs" ]]; then

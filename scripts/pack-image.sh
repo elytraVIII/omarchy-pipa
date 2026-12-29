@@ -52,19 +52,29 @@ ROOTFS_IMG="$WORK_DIR/omarchy-pipa-rootfs.img"
 
 mkdir -p "$OUT_DIR"
 
-echo "==> Checking ext4 filesystem integrity..."
-e2fsck -f -y "$ROOTFS_IMG" >/dev/null || {
-  rc=$?
-  # Exit code 1 means errors were corrected; anything >= 4 is fatal.
-  if [[ "$rc" -ge 4 ]]; then
-    echo "ERROR: e2fsck failed with code $rc" >&2
-    exit "$rc"
-  fi
-}
+FS_TYPE="$(blkid -s TYPE -o value "$ROOTFS_IMG" 2>/dev/null || true)"
+echo "==> Detected rootfs filesystem type: ${FS_TYPE:-unknown}"
 
-if [[ "$MINIMIZE_ROOTFS" == "1" ]]; then
-  echo "==> Minimizing ext4 image size..."
-  resize2fs -M "$ROOTFS_IMG"
+if [[ "$FS_TYPE" == "btrfs" ]]; then
+  if command -v btrfs >/dev/null 2>&1; then
+    echo "==> Checking Btrfs filesystem integrity..."
+    btrfs check --readonly "$ROOTFS_IMG"
+  fi
+else
+  echo "==> Checking ext4 filesystem integrity..."
+  e2fsck -f -y "$ROOTFS_IMG" >/dev/null || {
+    rc=$?
+    # Exit code 1 means errors were corrected; anything >= 4 is fatal.
+    if [[ "$rc" -ge 4 ]]; then
+      echo "ERROR: e2fsck failed with code $rc" >&2
+      exit "$rc"
+    fi
+  }
+
+  if [[ "$MINIMIZE_ROOTFS" == "1" ]]; then
+    echo "==> Minimizing ext4 image size..."
+    resize2fs -M "$ROOTFS_IMG"
+  fi
 fi
 
 echo "==> Copying boot.img -> $OUT_DIR/boot.img"

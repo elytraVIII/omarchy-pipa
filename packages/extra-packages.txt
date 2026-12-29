@@ -16,5 +16,9 @@ omarchy
 omarchy-settings
 omarchy-themes-backgrounds
 
+# Btrfs + Snapper support (CONFIG_BTRFS_FS=y is built into linux-pipa 7.4.0-8)
+btrfs-progs
+snapper
+
 # Tablet accelerometer / auto-rotation support
 iio-sensor-proxy

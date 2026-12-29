@@ -18,6 +18,7 @@ set -euo pipefail
 #   DEFAULT_USER       Non-root user to ensure exists (default: omarchy)
 #   DEFAULT_PASSWORD   Initial password for DEFAULT_USER (default: omarchy)
 #   AUTO_LOGIN         Set to 1 (default) to auto-login on tty1 and start Hyprland
+#   ROOTFS_FS          Target root filesystem: btrfs (default) or ext4
 #   SKIP_OMARCHY_CLONE Set to 1 to skip cloning omacom/omarchy into /opt/omarchy
 #   SKIP_PACMAN_UPGRADE Set to 1 to skip full -Syu before package install
 
@@ -32,6 +33,7 @@ ROOTFS_EXTRA_SIZE="${ROOTFS_EXTRA_SIZE:-14G}"
 DEFAULT_USER="${DEFAULT_USER:-omarchy}"
 DEFAULT_PASSWORD="${DEFAULT_PASSWORD:-omarchy}"
 AUTO_LOGIN="${AUTO_LOGIN:-1}"
+ROOTFS_FS="${ROOTFS_FS:-btrfs}"
 SKIP_OMARCHY_CLONE="${SKIP_OMARCHY_CLONE:-0}"
 SKIP_PACMAN_UPGRADE="${SKIP_PACMAN_UPGRADE:-0}"
 
@@ -90,6 +92,9 @@ cleanup() {
   fi
   rm -rf "$MNT/tmp/omarchy-pipa"
   sync
+  if [[ -n "${BTRFS_MNT:-}" ]] && mountpoint -q "$BTRFS_MNT"; then
+    umount "$BTRFS_MNT" || umount -lf "$BTRFS_MNT"
+  fi
   if mountpoint -q "$MNT"; then
     for attempt in 1 2 3 4 5; do
       if umount "$MNT"; then
@@ -415,10 +420,10 @@ fi
 # Set hostname
 echo "omarchy-pipa" > /etc/hostname
 
-# Add one-shot first-boot service to expand minimized ext4 rootfs to fill partition
+# Add one-shot first-boot service to expand rootfs to fill partition (btrfs or ext4)
 cat > /etc/systemd/system/omarchy-resize-rootfs.service <<'RESIZE_EOF'
 [Unit]
-Description=Expand root ext4 filesystem to fill partition
+Description=Expand root filesystem to fill partition
 DefaultDependencies=no
 After=systemd-remount-fs.service
 Before=local-fs.target
@@ -426,7 +431,7 @@ ConditionPathExists=!/var/lib/omarchy-rootfs-resized
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'SRC=$(findmnt -n -o SOURCE /); [ -b "$SRC" ] && /usr/bin/resize2fs "$SRC" && mkdir -p /var/lib && touch /var/lib/omarchy-rootfs-resized'
+ExecStart=/bin/sh -c 'SRC=$(findmnt -n -o SOURCE /); FSTYPE=$(findmnt -n -o FSTYPE /); if [ "$FSTYPE" = "btrfs" ]; then /usr/bin/btrfs filesystem resize max /; elif [ -b "$SRC" ]; then /usr/bin/resize2fs "$SRC"; fi && mkdir -p /var/lib && touch /var/lib/omarchy-rootfs-resized'
 RemainAfterExit=yes
 
 [Install]
@@ -460,7 +465,53 @@ if [[ "$HOST_ARCH" != "aarch64" && "$HOST_ARCH" != "arm64" && -f "$MNT/usr/bin/q
   rm -f "$MNT/usr/bin/qemu-aarch64-static"
 fi
 
-echo "==> Customization complete."
+# Optionally pack customized rootfs into a fresh Btrfs image (LABEL=arch_rootfs)
+# using top-level default subvolume so pipa-alarm boot.img mounts it directly.
+if [[ "$ROOTFS_FS" == "btrfs" ]]; then
+  command -v mkfs.btrfs >/dev/null 2>&1 || { echo "ERROR: mkfs.btrfs not found (install btrfs-progs)." >&2; exit 1; }
+  command -v rsync >/dev/null 2>&1 || { echo "ERROR: rsync not found." >&2; exit 1; }
+
+  echo "==> Creating compressed Btrfs rootfs image (LABEL=arch_rootfs)..."
+  BTRFS_IMG="$WORK_DIR/omarchy-pipa-rootfs.btrfs.img"
+  BTRFS_MNT="$WORK_DIR/mnt-btrfs"
+  USED_KB="$(du -skx "$MNT" | awk '{print $1}')"
+  # Add ~25% headroom (minimum +2 GiB) for Btrfs metadata and first boot
+  ALLOC_KB=$(( USED_KB + USED_KB / 4 + 2097152 ))
+  rm -f "$BTRFS_IMG"
+  mkdir -p "$BTRFS_MNT"
+  truncate -s "${ALLOC_KB}K" "$BTRFS_IMG"
+  mkfs.btrfs -q -f -L arch_rootfs "$BTRFS_IMG"
+
+  mount -o loop,compress=zstd:1 "$BTRFS_IMG" "$BTRFS_MNT"
+  # Copy full tree preserving xattrs, ACLs, hardlinks, and numeric ownership
+  rsync -aHAX --numeric-ids --exclude='/proc/*' --exclude='/sys/*' --exclude='/dev/*' --exclude='/run/*' --exclude='/tmp/omarchy-pipa' "$MNT/" "$BTRFS_MNT/"
+  mkdir -p "$BTRFS_MNT/proc" "$BTRFS_MNT/sys" "$BTRFS_MNT/dev" "$BTRFS_MNT/run" "$BTRFS_MNT/tmp"
+  chmod 1777 "$BTRFS_MNT/tmp"
+
+  # Point fstab at Btrfs with zstd compression and passno 0
+  printf 'LABEL=arch_rootfs\t/\tbtrfs\tdefaults,noatime,compress=zstd:1\t0\t0\n' > "$BTRFS_MNT/etc/fstab"
+
+  # Create /.snapshots subvolume and seed snapper config if template exists
+  if command -v btrfs >/dev/null 2>&1; then
+    btrfs subvolume create "$BTRFS_MNT/.snapshots" >/dev/null 2>&1 || true
+  fi
+  if [[ -f "$BTRFS_MNT/usr/share/omarchy/default/snapper/root" ]]; then
+    mkdir -p "$BTRFS_MNT/etc/snapper/configs" "$BTRFS_MNT/etc/conf.d"
+    install -m 0644 "$BTRFS_MNT/usr/share/omarchy/default/snapper/root" "$BTRFS_MNT/etc/snapper/configs/root"
+    printf 'SNAPPER_CONFIGS="root"\n' > "$BTRFS_MNT/etc/conf.d/snapper"
+  fi
+
+  sync
+  umount "$BTRFS_MNT"
+  rmdir "$BTRFS_MNT" 2>/dev/null || true
+
+  # Unmount ext4 cleanly before swapping the working image path
+  cleanup
+  trap - EXIT
+  mv -f "$BTRFS_IMG" "$WORK_ROOTFS"
+fi
+
+echo "==> Customization complete (fs: ${ROOTFS_FS})."
 if [[ -s "$LOG_DIR/missing-packages.txt" ]]; then
   echo "==> Packages skipped (see $LOG_DIR/missing-packages.txt):"
   sed 's/^/    /' "$LOG_DIR/missing-packages.txt"

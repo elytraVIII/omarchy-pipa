@@ -64,6 +64,7 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 | `OMARCHY_CHANNEL` | `edge` | `pkgs.omarchy.org` channel (`edge` recommended for `aarch64`) |
 | `OMARCHY_REF` | `quattro` | Upstream `omacom/omarchy` branch to clone into `/opt/omarchy` |
 | `ROOTFS_EXTRA_SIZE` | `14G` | Extra space appended before installing packages |
+| `ROOTFS_FS` | `btrfs` | Root filesystem (`btrfs` with `zstd:1` + `snapper`, or `ext4`) |
 | `DEFAULT_USER` / `DEFAULT_PASSWORD` | `omarchy` / `omarchy` | Initial non-root user (change password after first boot!) |
 | `AUTO_LOGIN` | `1` | Auto-login `DEFAULT_USER` on `tty1` and auto-start Hyprland |
 | `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
