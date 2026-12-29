@@ -182,6 +182,12 @@ if ! grep -q '^\[omarchy\]' /etc/pacman.conf; then
   cat /tmp/omarchy-pipa/pacman-omarchy.conf.snippet >> /etc/pacman.conf
 fi
 
+# Disable pacman's alpm/Landlock download sandbox on linux-pipa (matches PKGBUILDs-pipa)
+sed -i 's/^DownloadUser = alpm/#DownloadUser = alpm/' /etc/pacman.conf
+if ! grep -q '^DisableSandbox' /etc/pacman.conf; then
+  sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+fi
+
 # Refresh package databases
 if [[ "$SKIP_PACMAN_UPGRADE" == "1" ]]; then
   pacman -Sy --noconfirm
