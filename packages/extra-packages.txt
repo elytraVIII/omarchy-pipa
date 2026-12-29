@@ -23,6 +23,12 @@ brightnessctl
 playerctl
 swaybg
 polkit
+polkit-gnome
+thunar
+imv
+mpv
+blueman
+pamixer
 
 # --- Tablet & Sensor Support ---
 iio-sensor-proxy
@@ -44,15 +50,32 @@ mesa-utils
 
 # --- Networking, Bluetooth & Power ---
 networkmanager
+network-manager-applet
 bluez
 bluez-utils
 upower
 openssh
+udisks2
+iproute2
+iputils
+usbutils
+pciutils
+ca-certificates
 
 # --- Omarchy CLI & Developer Essentials ---
 git
 neovim
+nano
 tmux
+less
+man-db
+man-pages
+which
+rsync
+tree
+lsof
+dosfstools
+e2fsprogs
 ripgrep
 fd
 fzf
