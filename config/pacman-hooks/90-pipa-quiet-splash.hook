@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = boot/cmdline.txt
+
+[Action]
+Description = Ensuring quiet splash flags in /boot/cmdline.txt...
+When = PostTransaction
+Exec = /bin/sh -c 'f=/boot/cmdline.txt; [ -f "$f" ] || exit 0; sed -i -E "s/(^| )noquiet( |$)/ /g; s/(^| )loglevel=[0-9]+( |$)/ /g; s/(^| )earlycon=[^ ]+( |$)/ /g; s/(^| )keep_bootcon( |$)/ /g; s/(^| )quiet( |$)/ /g; s/(^| )splash( |$)/ /g; s/(^| )rd\.udev\.log_level=[0-9]+( |$)/ /g; s/(^| )vt\.global_cursor_default=[0-9]+( |$)/ /g; s/  +/ /g; s/^ //; s/ $//" "$f"; printf "quiet splash loglevel=0 rd.udev.log_level=0 vt.global_cursor_default=0 %s\n" "$(cat "$f")" > "$f.tmp" && mv "$f.tmp" "$f"'

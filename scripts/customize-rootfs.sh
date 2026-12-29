@@ -136,6 +136,7 @@ cp -f "$REPO_ROOT/config/pipa-hyprland.conf" "$MNT/tmp/omarchy-pipa/pipa-hyprlan
 cp -f "$REPO_ROOT/packages/extra-packages.txt" "$MNT/tmp/omarchy-pipa/extra-packages.txt"
 cp -f "$REPO_ROOT/scripts/patch-osk-inset.py" "$MNT/tmp/omarchy-pipa/patch-osk-inset.py"
 cp -f "$REPO_ROOT/config/pacman-hooks/90-omarchy-osk-inset.hook" "$MNT/tmp/omarchy-pipa/90-omarchy-osk-inset.hook"
+cp -f "$REPO_ROOT/config/pacman-hooks/90-pipa-quiet-splash.hook" "$MNT/tmp/omarchy-pipa/90-pipa-quiet-splash.hook"
 if [[ -d "$REPO_ROOT/config/omarchy-plugins/pipa.osk" ]]; then
   cp -a "$REPO_ROOT/config/omarchy-plugins/pipa.osk" "$MNT/tmp/omarchy-pipa/pipa.osk"
 fi
@@ -404,11 +405,11 @@ INPUT_LUA_EOF
 vt = 1
 
 [default_session]
-command = "agreety --cmd Hyprland"
+command = "agreety --cmd /usr/bin/start-hyprland"
 user = "greeter"
 
 [initial_session]
-command = "Hyprland"
+command = "/usr/bin/start-hyprland"
 user = "${DEFAULT_USER}"
 GREETD_EOF
       systemctl enable greetd.service || true
@@ -431,8 +432,8 @@ AUTOLOGIN_EOF
         cat >> "$USER_HOME/.bash_profile" <<'PROFILE_EOF'
 
 # omarchy-pipa auto-start Hyprland on tty1
-if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" && "$(tty)" == "/dev/tty1" ]] && command -v Hyprland >/dev/null 2>&1; then
-  exec Hyprland
+if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" && "$(tty)" == "/dev/tty1" ]] && command -v start-hyprland >/dev/null 2>&1; then
+  exec /usr/bin/start-hyprland
 fi
 PROFILE_EOF
       fi
@@ -443,6 +444,31 @@ fi
 
 # Set hostname and UTF-8 locale (required by foot and Omarchy UI)
 echo "omarchy-pipa" > /etc/hostname
+
+# Enable graphical Omarchy Plymouth boot splash instead of boot logs
+mkdir -p /etc/mkinitcpio.conf.d
+cat > /etc/mkinitcpio.conf.d/zz-pipa-splash.conf <<'SPLASH_EOF'
+# Ensure plymouth splash hook stays present after pipa.conf overrides HOOKS.
+if [[ " ${HOOKS[*]:-} " != *" plymouth "* ]]; then
+  _new_hooks=()
+  for _h in "${HOOKS[@]}"; do
+    _new_hooks+=("$_h")
+    if [[ "$_h" == "keyboard" ]]; then
+      _new_hooks+=(plymouth)
+    fi
+  done
+  HOOKS=("${_new_hooks[@]}")
+  unset _new_hooks _h
+fi
+SPLASH_EOF
+if [[ -f /tmp/omarchy-pipa/90-pipa-quiet-splash.hook ]]; then
+  install -D -m 0644 /tmp/omarchy-pipa/90-pipa-quiet-splash.hook /etc/pacman.d/hooks/90-pipa-quiet-splash.hook
+fi
+if [[ -f /boot/cmdline.txt ]]; then
+  sed -i -E 's/(^| )noquiet( |$)/ /g; s/(^| )loglevel=[0-9]+( |$)/ /g; s/(^| )earlycon=[^ ]+( |$)/ /g; s/(^| )keep_bootcon( |$)/ /g; s/(^| )quiet( |$)/ /g; s/(^| )splash( |$)/ /g; s/(^| )rd\.udev\.log_level=[0-9]+( |$)/ /g; s/(^| )vt\.global_cursor_default=[0-9]+( |$)/ /g; s/  +/ /g; s/^ //; s/ $//' /boot/cmdline.txt
+  printf 'quiet splash loglevel=0 rd.udev.log_level=0 vt.global_cursor_default=0 %s\n' "$(cat /boot/cmdline.txt)" > /boot/cmdline.txt.tmp
+  mv /boot/cmdline.txt.tmp /boot/cmdline.txt
+fi
 if [[ -f /etc/locale.gen ]]; then
   sed -i 's/^# *en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
   locale-gen || true

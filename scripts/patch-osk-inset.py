@@ -1,117 +1,413 @@
 #!/usr/bin/env python3
-"""Patch Omarchy overlay menus (Menu, Clipboard, Emojis) to shrink and
-re-center above omarchy-osk when $XDG_RUNTIME_DIR/omarchy-osk-height > 0.
+"""Patch Omarchy shell overlays (Menu, Clipboard, Emojis) to shrink, re-center,
+and pass input through above an active on-screen keyboard.
 
-Idempotent: skips files that already contain 'oskInsetFile'.
+Matches the omacom/omarchy#25689 contract:
+  - $XDG_RUNTIME_DIR/omarchy-osk-height accepts `<height>` or `<height> <output>`
+    (and `0` when hidden)
+  - Installs shell/Commons/OskState.qml and registers it in Commons/qmldir
+  - Adds opt-in `respectsOskInset`, `bottomInset`, `usableHeight`, and
+    input-region masking to shell/Ui/OverlayWindow.qml
+  - Updates Menu.qml, Clipboard.qml, and Emojis.qml (both 4.6.x and quattro)
+
+Idempotent: safe to run repeatedly and from a pacman post-transaction hook.
+Pass --check to verify anchors against SHELL_DIR without writing any files.
 """
+import argparse
 import os
 import sys
 
-SHELL_DIR = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/omarchy/shell"
+OSK_STATE_QML = """pragma Singleton
+import QtQuick
+import Quickshell
+
+// Tracks the bottom screen inset (in logical pixels) reserved by an active
+// on-screen keyboard, and optionally the Wayland output name it occupies.
+// Any OSK can publish its visible height to $XDG_RUNTIME_DIR/omarchy-osk-height
+// as `<height>` or `<height> <output>` (and write `0` when hidden). Uses
+// WatchedFile with no polling and no spawned processes.
+Singleton {
+  id: root
+
+  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string insetFilePath: runtimeDir ? runtimeDir + "/omarchy-osk-height" : ""
+
+  function parseState(raw) {
+    var trimmed = String(raw || "").trim()
+    if (!trimmed) return { height: 0, output: "" }
+    var match = /^(\\d+)(?:\\s+(\\S+))?$/.exec(trimmed)
+    if (!match) return { height: 0, output: "" }
+    var parsed = parseInt(match[1], 10)
+    if (isNaN(parsed) || parsed <= 0) return { height: 0, output: "" }
+    return {
+      height: parsed,
+      output: match[2] || ""
+    }
+  }
+
+  function parseInset(raw) {
+    return parseState(raw).height
+  }
+
+  function insetForScreen(screenName, multiMonitor) {
+    var current = insetState
+    if (current.height <= 0) return 0
+    if (current.output) return screenName && current.output === screenName ? current.height : 0
+    return multiMonitor ? 0 : current.height
+  }
+
+  readonly property var insetState: parseState(insetFile.text)
+  readonly property int bottomInset: insetState.height
+  readonly property string output: insetState.output
+
+  function refresh() {
+    if (insetFilePath) insetFile.reread()
+  }
+
+  readonly property WatchedFile insetFile: WatchedFile {
+    path: root.insetFilePath
+  }
+}
+"""
 
 
-def patch_menu(path):
+def write_text(path, content, check_only):
+    if check_only:
+        print(f"would write: {path}")
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.chmod(path, 0o644)
+    print(f"patched: {path}")
+
+
+def patch_osk_state(shell_dir, check_only):
+    path = os.path.join(shell_dir, "Commons/OskState.qml")
+    if os.path.isfile(path):
+        existing = open(path, "r", encoding="utf-8").read()
+        if "insetForScreen" in existing:
+            print(f"skip (already present): {path}")
+            return
+    write_text(path, OSK_STATE_QML, check_only)
+
+
+def patch_qmldir(shell_dir, check_only):
+    path = os.path.join(shell_dir, "Commons/qmldir")
     if not os.path.isfile(path):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
-    if "oskInsetFile" in src:
+    if "singleton OskState " in src:
         print(f"skip (already patched): {path}")
         return
+    anchor = "singleton InputMethodState 1.0 InputMethodState.qml\n"
+    if anchor in src:
+        src = src.replace(anchor, anchor + "singleton OskState 1.0 OskState.qml\n", 1)
+    else:
+        src = src.rstrip("\n") + "\nsingleton OskState 1.0 OskState.qml\n"
+    write_text(path, src, check_only)
 
-    anchor_inject = "  property int layoutSerial: 0\n"
-    inject = (
-        anchor_inject
-        + "  // omarchy-osk-inset: shrink and re-center above the on-screen keyboard\n"
-        + "  property int oskInset: {\n"
-        + "    var v = parseInt((oskInsetFile.text || '0').trim(), 10)\n"
-        + "    return isNaN(v) || v < 0 ? 0 : v\n"
-        + "  }\n"
-        + "  readonly property int usableHeight: Math.max(200, panel.height - oskInset)\n"
-        + "  onOskInsetChanged: { panel.cardTop = -1; panel.maxRowsHeight = -1 }\n"
-        + "  WatchedFile {\n"
-        + "    id: oskInsetFile\n"
-        + "    path: (Quickshell.env('XDG_RUNTIME_DIR') || '/tmp') + '/omarchy-osk-height'\n"
-        + "  }\n"
-    )
-    if anchor_inject not in src:
-        print(f"WARN: anchor not found in {path}")
+
+def patch_overlay_window(shell_dir, check_only):
+    path = os.path.join(shell_dir, "Ui/OverlayWindow.qml")
+    if not os.path.isfile(path):
+        print(f"skip (missing): {path}")
         return
-    src = src.replace(anchor_inject, inject, 1)
+    src = open(path, "r", encoding="utf-8").read()
+    if "respectsOskInset" in src:
+        print(f"skip (already patched): {path}")
+        return
 
     replacements = [
         (
-            "panel.height - Style.gapsOut * 2)",
-            "root.usableHeight - Style.gapsOut * 2)",
+            "  property int shownKeyboardFocus: WlrKeyboardFocus.Exclusive\n",
+            "  property int shownKeyboardFocus: WlrKeyboardFocus.Exclusive\n"
+            "\n"
+            "  // Whether this overlay yields the bottom OSK strip to pass taps through to\n"
+            "  // WlrLayer.Top keyboards. Overlays opt in once they size/position within\n"
+            "  // usableHeight so lower controls on unadapted overlays stay clickable.\n"
+            "  property bool respectsOskInset: false\n"
+            "\n"
+            "  // Bottom inset reserved by an active on-screen keyboard (logical pixels).\n"
+            "  // The fullscreen scrim still covers the entire output; overlay cards size\n"
+            "  // and position themselves within usableHeight to stay above the keyboard.\n"
+            "  readonly property int liveScreenCount: {\n"
+            "    var count = 0\n"
+            "    for (var i = 0; i < Quickshell.screens.length; i++) {\n"
+            "      if (isRealScreen(Quickshell.screens[i])) count++\n"
+            "    }\n"
+            "    return count\n"
+            "  }\n"
+            "  readonly property int bottomInset: {\n"
+            "    if (!targetScreen) return 0\n"
+            "    var raw = Commons.OskState.insetForScreen(targetScreen.name, liveScreenCount > 1)\n"
+            "    return Math.min(raw, Math.max(0, Math.round(height * 0.75)))\n"
+            "  }\n"
+            "  readonly property int usableHeight: Math.max(0, height - bottomInset)\n",
         ),
         (
-            "var available = panel.height - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
-            "var available = root.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+            "    if (shown) Hyprland.refreshMonitors()\n",
+            "    if (shown) {\n"
+            "      Hyprland.refreshMonitors()\n"
+            "      Commons.OskState.refresh()\n"
+            "    }\n",
         ),
         (
-            "return Math.min(available, Math.round(panel.height * 0.7))",
-            "return Math.min(available, Math.round(root.usableHeight * 0.7))",
-        ),
-        (
-            "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - root.cardHeight) / 2))",
-            "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((root.usableHeight - root.cardHeight) / 2))",
-        ),
-        (
-            "height: Math.min(root.cardHeight, panel.height - Style.gapsOut - panel.effectiveCardTop)",
-            "height: Math.min(root.cardHeight, root.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+            "  WlrLayershell.layer: shownLayer\n"
+            "  WlrLayershell.keyboardFocus: shownKeyboardFocus\n",
+            "  // Let taps in the reserved OSK strip pass through to keyboards running on\n"
+            "  // WlrLayer.Top (e.g. unpatched squeekboard or wvkbd) instead of being caught\n"
+            "  // by an opted-in overlay's fullscreen surface.\n"
+            "  mask: window.respectsOskInset && window.bottomInset > 0 ? usableInputRegion : null\n"
+            "  WlrLayershell.layer: shownLayer\n"
+            "  WlrLayershell.keyboardFocus: shownKeyboardFocus\n"
+            "\n"
+            "  Region {\n"
+            "    id: usableInputRegion\n"
+            "    x: 0\n"
+            "    y: 0\n"
+            "    width: window.width\n"
+            "    height: window.usableHeight\n"
+            "  }\n",
         ),
     ]
+    missing = []
     for old, new in replacements:
         if old not in src:
-            print(f"WARN: expected snippet missing in {path}: {old}")
-        src = src.replace(old, new)
+            missing.append(old.strip())
+            continue
+        src = src.replace(old, new, 1)
+    if missing:
+        print(f"WARN: {path} missing anchors: {missing}", file=sys.stderr)
+        return
+    write_text(path, src, check_only)
 
-    open(path, "w", encoding="utf-8").write(src)
-    print(f"patched: {path}")
 
-
-def patch_centered_card(path, max_height_expr):
+def patch_menu(shell_dir, check_only):
+    path = os.path.join(shell_dir, "plugins/menu/Menu.qml")
     if not os.path.isfile(path):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
     if "oskInsetFile" in src:
+        print(f"skip (legacy patch present — reinstall omarchy package to migrate): {path}")
+        return
+    if "respectsOskInset: true" in src:
         print(f"skip (already patched): {path}")
         return
 
-    anchor_inject = f"  property int cardHeight: Math.min({max_height_expr}, panel.height - Style.gapsOut * 2)\n"
-    inject = (
-        "  // omarchy-osk-inset: shrink and re-center above the on-screen keyboard\n"
-        + "  property int oskInset: {\n"
-        + "    var v = parseInt((oskInsetFile.text || '0').trim(), 10)\n"
-        + "    return isNaN(v) || v < 0 ? 0 : v\n"
-        + "  }\n"
-        + "  readonly property int usableHeight: Math.max(200, panel.height - oskInset)\n"
-        + "  WatchedFile {\n"
-        + "    id: oskInsetFile\n"
-        + "    path: (Quickshell.env('XDG_RUNTIME_DIR') || '/tmp') + '/omarchy-osk-height'\n"
-        + "  }\n"
-        + f"  property int cardHeight: Math.min({max_height_expr}, root.usableHeight - Style.gapsOut * 2)\n"
-    )
-    if anchor_inject not in src:
-        print(f"WARN: anchor not found in {path}")
+    replacements = [
+        # Opt into OverlayWindow OSK input masking
+        (
+            '    WlrLayershell.namespace: "omarchy-menu"\n',
+            '    respectsOskInset: true\n'
+            '    WlrLayershell.namespace: "omarchy-menu"\n',
+        ),
+        # Unfreeze cardTop/maxRowsHeight when bottomInset changes
+        (
+            "    onShownChanged: if (!shown) { cardTop = -1; maxRowsHeight = -1 }\n",
+            "    onShownChanged: if (!shown) { cardTop = -1; maxRowsHeight = -1 }\n"
+            "    onBottomInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n",
+        ),
+        # Constrain backdrop dismiss MouseArea to usableHeight
+        (
+            "    MouseArea {\n"
+            "      anchors.fill: parent\n"
+            "      onClicked: root.cancel()\n"
+            "    }\n",
+            "    MouseArea {\n"
+            "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
+            "      height: panel.usableHeight\n"
+            "      onClicked: root.cancel()\n"
+            "    }\n",
+        ),
+    ]
+    # 4.6.x layout replacements (each skipped harmlessly if quattro syntax is used)
+    optional_replacements = [
+        (
+            "panel.height - Style.gapsOut * 2)",
+            "panel.usableHeight - Style.gapsOut * 2)",
+        ),
+        (
+            "var available = panel.height - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+            "var available = panel.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+        ),
+        (
+            "var room = panel.cardTop >= 0 && !panel.button ? panel.height - panel.cardTop - Style.gapsOut : panel.room",
+            "var room = panel.cardTop >= 0 && !panel.button ? panel.usableHeight - panel.cardTop - Style.gapsOut : panel.room",
+        ),
+        (
+            "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - root.cardHeight) / 2))",
+            "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((usableHeight - root.cardHeight) / 2))",
+        ),
+        (
+            "readonly property int room: height - Style.gapsOut * 2 - (button && !button.vertical ? barThickness : 0)",
+            "readonly property int room: usableHeight - Style.gapsOut * 2 - (button && !button.vertical ? barThickness : 0)",
+        ),
+        (
+            "besideButton(at.y, button.height, card.height, height))",
+            "besideButton(at.y, button.height, card.height, usableHeight))",
+        ),
+        (
+            'besideBar("top", card.height, height))',
+            'besideBar("top", card.height, usableHeight))',
+        ),
+        (
+            "height: Math.min(root.cardHeight, panel.height - Style.gapsOut - panel.effectiveCardTop)",
+            "height: Math.min(root.cardHeight, panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+        ),
+        (
+            "height: Math.min(root.cardHeight, panel.button ? panel.room : panel.height - Style.gapsOut - panel.effectiveCardTop)",
+            "height: Math.min(root.cardHeight, panel.button ? panel.room : panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+        ),
+    ]
+
+    missing = []
+    for old, new in replacements:
+        if old not in src:
+            missing.append(old.strip())
+            continue
+        src = src.replace(old, new, 1)
+    applied_optional = 0
+    for old, new in optional_replacements:
+        if old in src:
+            src = src.replace(old, new)
+            applied_optional += 1
+    if missing or applied_optional == 0:
+        print(f"WARN: {path} missing anchors: {missing} (layout matches: {applied_optional})", file=sys.stderr)
         return
-    src = src.replace(anchor_inject, inject, 1)
+    write_text(path, src, check_only)
 
-    old_center = "      anchors.centerIn: parent\n"
-    new_center = (
-        "      anchors.horizontalCenter: parent.horizontalCenter\n"
-        + "      y: Math.max(Style.gapsOut, Math.round((root.usableHeight - height) / 2))\n"
+
+def patch_centered_card(shell_dir, rel_path, max_height_expr, namespace, dismiss_call, check_only):
+    path = os.path.join(shell_dir, rel_path)
+    if not os.path.isfile(path):
+        print(f"skip (missing): {path}")
+        return
+    src = open(path, "r", encoding="utf-8").read()
+    if "oskInsetFile" in src:
+        print(f"skip (legacy patch present — reinstall omarchy package to migrate): {path}")
+        return
+    if "respectsOskInset: true" in src:
+        print(f"skip (already patched): {path}")
+        return
+
+    replacements = [
+        (
+            f"  property int cardHeight: Math.min({max_height_expr}, panel.height - Style.gapsOut * 2)\n",
+            f"  property int cardHeight: Math.min({max_height_expr}, panel.usableHeight - Style.gapsOut * 2)\n",
+        ),
+        (
+            f'    WlrLayershell.namespace: "{namespace}"\n',
+            f'    respectsOskInset: true\n'
+            f'    WlrLayershell.namespace: "{namespace}"\n',
+        ),
+        (
+            f"    MouseArea {{\n"
+            f"      anchors.fill: parent\n"
+            f"      onClicked: {dismiss_call}\n"
+            f"    }}\n",
+            f"    MouseArea {{\n"
+            f"      anchors {{ top: parent.top; left: parent.left; right: parent.right }}\n"
+            f"      height: panel.usableHeight\n"
+            f"      onClicked: {dismiss_call}\n"
+            f"    }}\n",
+        ),
+        (
+            "      anchors.centerIn: parent\n",
+            "      anchors.horizontalCenter: parent.horizontalCenter\n"
+            "      y: Math.max(Style.gapsOut, Math.round((panel.usableHeight - height) / 2))\n",
+        ),
+    ]
+    missing = []
+    for old, new in replacements:
+        if old not in src:
+            missing.append(old.strip())
+            continue
+        src = src.replace(old, new, 1)
+    if missing:
+        print(f"WARN: {path} missing anchors: {missing}", file=sys.stderr)
+        return
+    write_text(path, src, check_only)
+
+
+def patch_app_grid(shell_dir, check_only):
+    path = os.path.join(shell_dir, "plugins/dock/AppGrid.qml")
+    if not os.path.isfile(path):
+        print(f"skip (missing): {path}")
+        return
+    src = open(path, "r", encoding="utf-8").read()
+    if "respectsOskInset: true" in src:
+        print(f"skip (already patched): {path}")
+        return
+
+    replacements = [
+        (
+            "  readonly property int cardHeight: Math.min(panel.height - screenMargin * 2, inset * 2 + headerHeight + headerSpacing + visibleRows * cellHeight)\n",
+            "  readonly property int verticalMargin: panel.bottomInset > 0 ? Style.gapsOut : screenMargin\n"
+            "  readonly property int cardHeight: Math.min(Math.max(0, panel.usableHeight - verticalMargin * 2), inset * 2 + headerHeight + headerSpacing + visibleRows * cellHeight)\n",
+        ),
+        (
+            '    WlrLayershell.namespace: "omarchy-dock-apps"\n',
+            '    respectsOskInset: true\n'
+            '    WlrLayershell.namespace: "omarchy-dock-apps"\n',
+        ),
+        (
+            "    MouseArea {\n"
+            "      anchors.fill: parent\n"
+            "      acceptedButtons: Qt.LeftButton | Qt.RightButton\n",
+            "    MouseArea {\n"
+            "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
+            "      height: panel.usableHeight\n"
+            "      acceptedButtons: Qt.LeftButton | Qt.RightButton\n",
+        ),
+        (
+            "      anchors.centerIn: parent\n",
+            "      anchors.horizontalCenter: parent.horizontalCenter\n"
+            "      y: Math.max(root.verticalMargin, Math.round((panel.usableHeight - height) / 2))\n",
+        ),
+    ]
+    missing = []
+    for old, new in replacements:
+        if old not in src:
+            missing.append(old.strip())
+            continue
+        src = src.replace(old, new, 1)
+    if missing:
+        print(f"WARN: {path} missing anchors: {missing}", file=sys.stderr)
+        return
+    write_text(path, src, check_only)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Apply omarchy-osk bottom-inset patch to omarchy-shell.")
+    parser.add_argument("shell_dir", nargs="?", default="/usr/share/omarchy/shell")
+    parser.add_argument("--check", action="store_true", help="Verify anchors without modifying files")
+    args = parser.parse_args()
+
+    patch_osk_state(args.shell_dir, args.check)
+    patch_qmldir(args.shell_dir, args.check)
+    patch_overlay_window(args.shell_dir, args.check)
+    patch_menu(args.shell_dir, args.check)
+    patch_centered_card(
+        args.shell_dir,
+        "plugins/clipboard/Clipboard.qml",
+        "Style.space(600)",
+        "omarchy-clipboard",
+        "root.close()",
+        args.check,
     )
-    if old_center not in src:
-        print(f"WARN: center anchor missing in {path}")
-    src = src.replace(old_center, new_center, 1)
-
-    open(path, "w", encoding="utf-8").write(src)
-    print(f"patched: {path}")
+    patch_centered_card(
+        args.shell_dir,
+        "plugins/emojis/Emojis.qml",
+        "Style.space(500)",
+        "omarchy-emojis",
+        "root.dismiss()",
+        args.check,
+    )
+    patch_app_grid(args.shell_dir, args.check)
 
 
 if __name__ == "__main__":
-    patch_menu(os.path.join(SHELL_DIR, "plugins/menu/Menu.qml"))
-    patch_centered_card(os.path.join(SHELL_DIR, "plugins/clipboard/Clipboard.qml"), "Style.space(600)")
-    patch_centered_card(os.path.join(SHELL_DIR, "plugins/emojis/Emojis.qml"), "Style.space(500)")
+    main()

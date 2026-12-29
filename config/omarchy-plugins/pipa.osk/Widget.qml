@@ -13,6 +13,13 @@ BarWidget {
 
   property bool keyboardOpen: false
   property bool fabTucked: false
+  property bool fabPlaced: false
+  property bool fabDragging: false
+  property real fabX: 0
+  property real fabY: 0
+  property var repeatKeyDef: null
+  property var keyQueue: []
+  property var savedFloating: ({})
   property bool raiseRemapping: false
   property bool shiftActive: false
   property bool capsActive: false
@@ -33,16 +40,256 @@ BarWidget {
   readonly property color keyBorder: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.16)
   readonly property string uiFont: Commons.Style.fontFamily || "monospace"
   readonly property string ydotoolSocket: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/.ydotool_socket"
-  readonly property string insetFilePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-osk-height"
+  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string stateDir: Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")
+  readonly property string fabPosPath: stateDir ? stateDir + "/omarchy/osk-fab-pos" : ""
+  readonly property string insetFilePath: runtimeDir ? runtimeDir + "/omarchy-osk-height" : ""
   readonly property int keyboardHeight: 336
+  readonly property string activeOutput: (oskWindow.screen && oskWindow.screen.name) ? String(oskWindow.screen.name) : ""
 
-  function writeInset(px) {
-    Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", String(px), root.insetFilePath])
+  function saveFabPosition() {
+    if (!root.fabPosPath || fabCanvas.width <= 0 || fabCanvas.height <= 0) return
+    var maxX = Math.max(1, fabCanvas.width - fab.width)
+    var maxY = Math.max(1, fabCanvas.height - fab.height)
+    var rx = Math.max(0, Math.min(1, root.fabX / maxX)).toFixed(4)
+    var ry = Math.max(0, Math.min(1, root.fabY / maxY)).toFixed(4)
+    Quickshell.execDetached([
+      "sh", "-c",
+      "mkdir -p -- \"$(dirname -- \"$2\")\" && printf '%s\\n' \"$1\" > \"$2\"",
+      "sh", rx + " " + ry, root.fabPosPath
+    ])
   }
 
-  onKeyboardOpenChanged: root.writeInset(root.keyboardOpen ? root.keyboardHeight : 0)
-  Component.onCompleted: root.writeInset(root.keyboardOpen ? root.keyboardHeight : 0)
-  Component.onDestruction: root.writeInset(0)
+  function loadFabPosition(raw) {
+    var parts = String(raw || "").trim().split(/\s+/)
+    if (parts.length !== 2) return
+    var rx = parseFloat(parts[0])
+    var ry = parseFloat(parts[1])
+    if (isNaN(rx) || isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) return
+    root.fabRxPending = rx
+    root.fabRyPending = ry
+    root.fabPendingLoad = true
+    root.applyPendingFabPosition()
+  }
+
+  property bool fabPendingLoad: false
+  property real fabRxPending: 0
+  property real fabRyPending: 0
+
+  function applyPendingFabPosition() {
+    if (!root.fabPendingLoad || fabCanvas.width <= 0 || fabCanvas.height <= 0) return
+    root.fabX = root.fabRxPending * Math.max(0, fabCanvas.width - fab.width)
+    root.fabY = root.fabRyPending * Math.max(0, fabCanvas.height - fab.height)
+    root.fabPlaced = true
+    root.fabPendingLoad = false
+  }
+
+  FileView {
+    path: root.fabPosPath
+    printErrors: false
+    onLoaded: root.loadFabPosition(text())
+  }
+
+  function writeInset(value) {
+    if (!root.insetFilePath) return
+    Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", String(value), root.insetFilePath])
+  }
+
+  function publishInset() {
+    if (!root.keyboardOpen) {
+      root.writeInset("0")
+      return
+    }
+    var payload = root.activeOutput
+      ? root.keyboardHeight + " " + root.activeOutput
+      : String(root.keyboardHeight)
+    root.writeInset(payload)
+  }
+
+  onKeyboardOpenChanged: {
+    root.publishInset()
+    if (root.keyboardOpen) {
+      floatingFitTimer.restart()
+    } else {
+      floatingFitTimer.stop()
+      root.stopKeyRepeat()
+      root.restoreFloatingWindows()
+    }
+  }
+  onActiveOutputChanged: if (root.keyboardOpen) root.publishInset()
+  Component.onCompleted: root.publishInset()
+  Component.onDestruction: {
+    root.stopKeyRepeat()
+    root.restoreFloatingWindows()
+    root.writeInset("0")
+  }
+
+  // Hold-to-repeat for Backspace, Delete, Space, and arrow keys
+  Timer {
+    id: keyRepeatDelayTimer
+    interval: 360
+    repeat: false
+    onTriggered: {
+      if (root.repeatKeyDef && root.keyboardOpen) {
+        root.sendKey(root.repeatKeyDef)
+        keyRepeatTimer.start()
+      }
+    }
+  }
+
+  Timer {
+    id: keyRepeatTimer
+    interval: 55
+    repeat: false
+    onTriggered: {
+      if (root.repeatKeyDef && root.keyboardOpen) {
+        root.sendKey(root.repeatKeyDef)
+        keyRepeatTimer.restart()
+      }
+    }
+  }
+
+  function startKeyRepeat(def) {
+    root.stopKeyRepeat()
+    if (!def || !def.repeat) return
+    root.repeatKeyDef = def
+    keyRepeatDelayTimer.start()
+  }
+
+  function stopKeyRepeat() {
+    keyRepeatDelayTimer.stop()
+    keyRepeatTimer.stop()
+    root.repeatKeyDef = null
+  }
+
+  // Serialize ydotool calls so rapid consecutive taps (e.g. Backspace) never
+  // drop or reorder under process-spawn races.
+  Process {
+    id: keyProc
+    onExited: root.drainKeyQueue()
+  }
+
+  function enqueueKeySeq(seq) {
+    if (!seq || seq.length === 0) return
+    root.keyQueue.push(seq)
+    root.drainKeyQueue()
+  }
+
+  function drainKeyQueue() {
+    if (keyProc.running || root.keyQueue.length === 0) return
+    var next = root.keyQueue.shift()
+    keyProc.command = ["env", "YDOTOOL_SOCKET=" + root.ydotoolSocket, "ydotool", "key", "-d", "2"].concat(next)
+    keyProc.running = true
+  }
+
+  // Move/resize floating windows (such as the Omarchy update terminal) above
+  // the keyboard when it opens, since Hyprland only applies exclusive zones to
+  // tiled windows. Restore them to their original geometry when hidden.
+  Timer {
+    id: floatingFitTimer
+    interval: 60
+    repeat: false
+    onTriggered: {
+      if (root.keyboardOpen && !floatingSnapshotProc.running) {
+        floatingSnapshotProc.running = true
+      }
+    }
+  }
+
+  Process {
+    id: floatingSnapshotProc
+    command: ["sh", "-c", "printf '%s\\n__OMARCHY_OSK_SEP__\\n%s\\n' \"$(hyprctl -j monitors)\" \"$(hyprctl -j clients)\""]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyFloatingFit(text)
+    }
+  }
+
+  function applyFloatingFit(raw) {
+    if (!root.keyboardOpen) return
+    var parts = String(raw || "").split("\n__OMARCHY_OSK_SEP__\n")
+    if (parts.length !== 2) return
+    var monitors, clients
+    try {
+      monitors = JSON.parse(parts[0])
+      clients = JSON.parse(parts[1])
+    } catch (e) {
+      return
+    }
+    if (!Array.isArray(monitors) || !Array.isArray(clients)) return
+
+    var mon = null
+    for (var i = 0; i < monitors.length; i++) {
+      if (root.activeOutput && monitors[i].name === root.activeOutput) {
+        mon = monitors[i]
+        break
+      }
+      if (!mon && monitors[i].focused) mon = monitors[i]
+    }
+    if (!mon && monitors.length > 0) mon = monitors[0]
+    if (!mon) return
+
+    var rotated = (mon.transform % 2) === 1
+    var scale = mon.scale || 1
+    var logH = Math.round((rotated ? mon.width : mon.height) / scale)
+    var topPad = (mon.reserved && mon.reserved.length > 1) ? mon.reserved[1] : 0
+    var safeTop = (mon.y || 0) + topPad + 8
+    var safeBottom = (mon.y || 0) + logH - root.keyboardHeight - 8
+    var availH = Math.max(120, safeBottom - safeTop)
+    var wsId = mon.activeWorkspace ? mon.activeWorkspace.id : -1
+
+    var nextSaved = ({})
+    var prevKeys = Object.keys(root.savedFloating)
+    for (var k = 0; k < prevKeys.length; k++) {
+      nextSaved[prevKeys[k]] = root.savedFloating[prevKeys[k]]
+    }
+
+    var cmds = []
+    for (var j = 0; j < clients.length; j++) {
+      var c = clients[j]
+      if (!c || !c.address || !c.floating || c.fullscreen || c.mapped === false || c.hidden === true) continue
+      if (!c.workspace || c.workspace.id !== wsId) continue
+      if (!c.at || !c.size || c.size[1] <= 0) continue
+      var cx = Math.round(c.at[0])
+      var cy = Math.round(c.at[1])
+      var cw = Math.round(c.size[0])
+      var ch = Math.round(c.size[1])
+      if (cy + ch <= safeBottom) continue
+      if (!(c.address in nextSaved)) {
+        nextSaved[c.address] = { x: cx, y: cy, w: cw, h: ch }
+      }
+      var newH = Math.min(ch, availH)
+      var newY = Math.max(safeTop, safeBottom - newH)
+      if (newH !== ch) {
+        cmds.push("dispatch resizewindowpixel exact " + cw + " " + newH + ",address:" + c.address)
+      }
+      if (newY !== cy) {
+        cmds.push("dispatch movewindowpixel exact " + cx + " " + newY + ",address:" + c.address)
+      }
+    }
+
+    root.savedFloating = nextSaved
+    if (cmds.length > 0) {
+      Quickshell.execDetached(["hyprctl", "--batch", cmds.join(" ; ")])
+    }
+  }
+
+  function restoreFloatingWindows() {
+    var keys = Object.keys(root.savedFloating)
+    if (keys.length === 0) return
+    var cmds = []
+    for (var i = 0; i < keys.length; i++) {
+      var addr = keys[i]
+      var orig = root.savedFloating[addr]
+      if (!orig) continue
+      cmds.push("dispatch resizewindowpixel exact " + Math.round(orig.w) + " " + Math.round(orig.h) + ",address:" + addr)
+      cmds.push("dispatch movewindowpixel exact " + Math.round(orig.x) + " " + Math.round(orig.y) + ",address:" + addr)
+    }
+    root.savedFloating = ({})
+    if (cmds.length > 0) {
+      Quickshell.execDetached(["hyprctl", "--batch", cmds.join(" ; ")])
+    }
+  }
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -120,7 +367,7 @@ BarWidget {
     if (root.ctrlActive) seq.push("29:0")
 
     if (seq.length > 0) {
-      Quickshell.execDetached(["env", "YDOTOOL_SOCKET=" + root.ydotoolSocket, "ydotool", "key"].concat(seq))
+      root.enqueueKeySeq(seq)
     }
 
     // Auto-release one-shot sticky modifiers
@@ -164,7 +411,7 @@ BarWidget {
       { label: "F10", type: "key", code: 68,  w: 0.9, modStyle: true },
       { label: "F11", type: "key", code: 87,  w: 0.9, modStyle: true },
       { label: "F12", type: "key", code: 88,  w: 0.9, modStyle: true },
-      { label: "Del", type: "key", code: 111, w: 1.0, modStyle: true },
+      { label: "Del", type: "key", code: 111, w: 1.0, modStyle: true, repeat: true },
       { label: "✕",   type: "close", w: 1.0, closeStyle: true }
     ],
     // Row 1: Numbers
@@ -182,7 +429,7 @@ BarWidget {
       { lower: "0", upper: ")", code: 11, type: "char", sym: true, w: 1.0 },
       { lower: "-", upper: "_", code: 12, type: "char", sym: true, w: 1.0 },
       { lower: "=", upper: "+", code: 13, type: "char", sym: true, w: 1.0 },
-      { label: "⌫", type: "key", code: 14, w: 1.8, modStyle: true }
+      { label: "⌫", type: "key", code: 14, w: 1.8, modStyle: true, repeat: true }
     ],
     // Row 2: QWERTY
     [
@@ -237,11 +484,11 @@ BarWidget {
       { label: "Ctrl",  type: "mod", mod: "ctrl",  w: 1.3, modStyle: true },
       { label: "Super", type: "mod", mod: "super", w: 1.3, modStyle: true },
       { label: "Alt",   type: "mod", mod: "alt",   w: 1.2, modStyle: true },
-      { label: "Space", type: "key", code: 57, w: 7.0 },
-      { label: "←",     type: "key", code: 105, w: 1.0, modStyle: true },
-      { label: "↓",     type: "key", code: 108, w: 1.0, modStyle: true },
-      { label: "↑",     type: "key", code: 103, w: 1.0, modStyle: true },
-      { label: "→",     type: "key", code: 106, w: 1.0, modStyle: true }
+      { label: "Space", type: "key", code: 57, w: 7.0, repeat: true },
+      { label: "←",     type: "key", code: 105, w: 1.0, modStyle: true, repeat: true },
+      { label: "↓",     type: "key", code: 108, w: 1.0, modStyle: true, repeat: true },
+      { label: "↑",     type: "key", code: 103, w: 1.0, modStyle: true, repeat: true },
+      { label: "→",     type: "key", code: 106, w: 1.0, modStyle: true, repeat: true }
     ]
   ]
 
@@ -271,7 +518,13 @@ BarWidget {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (!event || String(event.name) !== "openlayer" || root.raiseRemapping) return
+      if (!event) return
+      var evName = String(event.name)
+      if (evName === "openwindow") {
+        if (root.keyboardOpen) floatingFitTimer.restart()
+        return
+      }
+      if (evName !== "openlayer" || root.raiseRemapping || root.fabDragging) return
       var ns = String(event.data || "")
       if (ns === "" ||
           ns.indexOf("omarchy-osk") === 0 ||
@@ -283,7 +536,8 @@ BarWidget {
           ns === "omarchy-background" ||
           ns === "owe-background" ||
           ns.indexOf("omarchy-bar") === 0 ||
-          ns.indexOf("omarchy-dock") === 0) {
+          ns === "omarchy-dock" ||
+          ns === "omarchy-dock-preview") {
         return
       }
       root.raiseRemapping = true
@@ -291,70 +545,149 @@ BarWidget {
     }
   }
 
-  // Auto-tuck the floating circle into the right edge after 4 seconds idle
+  // Auto-tuck the floating circle after 4 seconds idle (dims in place, and
+  // tucks partially into the left/right edge when parked near that edge).
   Timer {
     id: fabIdleTimer
     interval: 4000
-    running: !root.keyboardOpen && !root.fabTucked
+    running: !root.keyboardOpen && !root.fabTucked && !root.fabDragging
     repeat: false
     onTriggered: root.fabTucked = true
   }
 
-  // Small floating circle on the right edge (auto-tucks when idle, hides while keyboard is open)
+  // Draggable floating circle button. The surface spans the screen so dragging
+  // stays smooth at full refresh rate without layer-shell reconfigures, while
+  // `mask` keeps everything outside the button completely click-/touch-through.
   PanelWindow {
     id: fabWindow
     visible: !root.keyboardOpen && !root.raiseRemapping
     color: "transparent"
 
     anchors {
+      top: true
+      bottom: true
+      left: true
       right: true
     }
-    margins {
-      right: 0
-    }
-
-    implicitWidth: 60
-    implicitHeight: 50
 
     WlrLayershell.namespace: "omarchy-osk-fab"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
+    mask: root.fabDragging ? null : fabInputRegion
 
-    Rectangle {
-      id: fab
-      width: 46
-      height: 46
-      anchors.verticalCenter: parent.verticalCenter
-      x: root.fabTucked ? 32 : 2
-      radius: width / 2
-      opacity: root.fabTucked ? 0.30 : 0.92
-      color: fabMouse.pressed ? root.accentColor : root.bgColor
-      border.width: 1.5
-      border.color: root.accentColor
+    Region {
+      id: fabInputRegion
+      item: fab
+    }
 
-      Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-      Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-      Behavior on color { ColorAnimation { duration: 120 } }
+    Item {
+      id: fabCanvas
+      anchors.fill: parent
+      onWidthChanged: root.applyPendingFabPosition()
+      onHeightChanged: root.applyPendingFabPosition()
 
-      Text {
-        anchors.centerIn: parent
-        text: "󰌌"
-        font.family: root.uiFont
-        font.pixelSize: 20
-        color: fabMouse.pressed ? root.bgColor : root.fgColor
+      readonly property real maxFabX: Math.max(4, width - fab.width - 4)
+      readonly property real maxFabY: Math.max(4, height - fab.height - 4)
+      readonly property real baseX: root.fabPlaced
+        ? Math.max(4, Math.min(maxFabX, root.fabX))
+        : Math.max(4, width - fab.width - 8)
+      readonly property real baseY: root.fabPlaced
+        ? Math.max(4, Math.min(maxFabY, root.fabY))
+        : Math.max(4, Math.round((height - fab.height) / 2))
+      readonly property real tuckOffset: {
+        if (!root.fabTucked || root.fabDragging) return 0
+        if (width - (baseX + fab.width) <= 40) return 26
+        if (baseX <= 40) return -26
+        return 0
       }
 
-      MouseArea {
-        id: fabMouse
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
-        hoverEnabled: true
-        onEntered: {
-          root.fabTucked = false
-          fabIdleTimer.restart()
+      Rectangle {
+        id: fab
+        width: 46
+        height: 46
+        x: fabCanvas.baseX + fabCanvas.tuckOffset
+        y: fabCanvas.baseY
+        radius: width / 2
+        opacity: root.fabDragging ? 1.0 : (root.fabTucked ? 0.30 : 0.92)
+        color: fabMouse.pressed ? root.accentColor : root.bgColor
+        border.width: 1.5
+        border.color: root.accentColor
+
+        Behavior on x {
+          enabled: !root.fabDragging
+          NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
-        onClicked: root.keyboardOpen = true
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 120 } }
+
+        Text {
+          anchors.centerIn: parent
+          text: "󰌌"
+          font.family: root.uiFont
+          font.pixelSize: 20
+          color: fabMouse.pressed ? root.bgColor : root.fgColor
+        }
+
+        MouseArea {
+          id: fabMouse
+          anchors.fill: parent
+          cursorShape: root.fabDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+          hoverEnabled: true
+          preventStealing: true
+
+          property real pressCanvasX: 0
+          property real pressCanvasY: 0
+          property real startFabX: 0
+          property real startFabY: 0
+          property bool dragMoved: false
+
+          onEntered: {
+            root.fabTucked = false
+            fabIdleTimer.restart()
+          }
+          onPressed: function(mouse) {
+            root.fabTucked = false
+            fabIdleTimer.stop()
+            var pt = mapToItem(fabCanvas, mouse.x, mouse.y)
+            pressCanvasX = pt.x
+            pressCanvasY = pt.y
+            startFabX = fabCanvas.baseX
+            startFabY = fabCanvas.baseY
+            dragMoved = false
+          }
+          onPositionChanged: function(mouse) {
+            if (!pressed) return
+            var pt = mapToItem(fabCanvas, mouse.x, mouse.y)
+            var dx = pt.x - pressCanvasX
+            var dy = pt.y - pressCanvasY
+            if (!dragMoved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+              dragMoved = true
+              root.fabDragging = true
+              root.fabPlaced = true
+            }
+            if (dragMoved) {
+              root.fabX = Math.max(4, Math.min(fabCanvas.maxFabX, startFabX + dx))
+              root.fabY = Math.max(4, Math.min(fabCanvas.maxFabY, startFabY + dy))
+            }
+          }
+          onReleased: {
+            var wasDrag = dragMoved
+            dragMoved = false
+            root.fabDragging = false
+            if (!wasDrag) {
+              root.keyboardOpen = true
+            } else {
+              root.saveFabPosition()
+              fabIdleTimer.restart()
+            }
+          }
+          onCanceled: {
+            dragMoved = false
+            root.fabDragging = false
+            fabIdleTimer.restart()
+          }
+        }
       }
     }
   }
@@ -448,7 +781,13 @@ BarWidget {
                 MouseArea {
                   id: keyMouse
                   anchors.fill: parent
-                  onPressed: root.sendKey(keyRect.modelData)
+                  preventStealing: true
+                  onPressed: {
+                    root.sendKey(keyRect.modelData)
+                    root.startKeyRepeat(keyRect.modelData)
+                  }
+                  onReleased: root.stopKeyRepeat()
+                  onCanceled: root.stopKeyRepeat()
                 }
               }
             }

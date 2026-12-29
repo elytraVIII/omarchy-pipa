@@ -2,9 +2,12 @@
 Operation = Install
 Operation = Upgrade
 Type = Path
+Target = usr/share/omarchy/shell/Commons/qmldir
+Target = usr/share/omarchy/shell/Ui/OverlayWindow.qml
 Target = usr/share/omarchy/shell/plugins/menu/Menu.qml
 Target = usr/share/omarchy/shell/plugins/clipboard/Clipboard.qml
 Target = usr/share/omarchy/shell/plugins/emojis/Emojis.qml
+Target = usr/share/omarchy/shell/plugins/dock/AppGrid.qml
 
 [Action]
 Description = Applying omarchy-osk bottom-inset patch to overlay menus...
