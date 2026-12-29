@@ -111,7 +111,7 @@ api_fetch_release() {
     curl_args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
   fi
 
-  echo "==> Querying release metadata: $endpoint"
+  echo "==> Querying release metadata: $endpoint" >&2
   curl "${curl_args[@]}" "$endpoint"
 }
 
