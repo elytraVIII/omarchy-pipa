@@ -211,6 +211,21 @@ if [[ -f /opt/omarchy/install/omarchy-x86_64-only.packages ]]; then
   done < <(strip_pkgs /opt/omarchy/install/omarchy-x86_64-only.packages)
 fi
 
+# Resolve known Arch/pipa-alarm package name aliases and conflicts so batch pacman succeeds cleanly
+declare -A PKG_ALIASES=(
+  ["nvim"]="neovim"
+)
+# omarchy-tiny-launcher pulls in full ttf-jetbrains-mono-nerd, which conflicts with -basic
+EXCLUDED["ttf-jetbrains-mono-nerd-basic"]=1
+# Skip vi when ex-vi-compat is already installed in base rootfs
+if pacman -Q ex-vi-compat >/dev/null 2>&1; then
+  EXCLUDED["vi"]=1
+fi
+# Skip stock vulkan-freedreno when pipa-tuned mesa-pipa is installed
+if pacman -Q mesa-pipa >/dev/null 2>&1; then
+  EXCLUDED["vulkan-freedreno"]=1
+fi
+
 declare -A SEEN=()
 PKGS=()
 add_pkgs_from_file() {
@@ -219,6 +234,7 @@ add_pkgs_from_file() {
   echo "[chroot] Reading package list: $file"
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
+    [[ -n "${PKG_ALIASES[$p]:-}" ]] && p="${PKG_ALIASES[$p]}"
     [[ -n "${EXCLUDED[$p]:-}" ]] && continue
     if [[ -z "${SEEN[$p]:-}" ]]; then
       SEEN["$p"]=1

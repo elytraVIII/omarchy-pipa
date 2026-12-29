@@ -4,9 +4,9 @@
 # install/omarchy-x86_64-only.packages) inside scripts/customize-rootfs.sh.
 
 # From upstream omarchy-aarch64-qualcomm.packages (excluding Windows-laptop-only
-# qcom-firmware-extract, systemd-ukify, systemd-stub-omarchy, and linux-firmware-qcom
-# so pipa's own firmware/boot.img are not overridden).
-vulkan-freedreno
+# qcom-firmware-extract, systemd-ukify, systemd-stub-omarchy, linux-firmware-qcom,
+# and stock vulkan-freedreno because pipa-alarm ships mesa-pipa which already
+# provides Freedreno/Adreno 650 Vulkan+OpenGL and conflicts with vulkan-freedreno).
 pipewire-libcamera
 wf-recorder
 
