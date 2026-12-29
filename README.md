@@ -15,7 +15,7 @@ omarchy-pipa/
 │   ├── pacman-omarchy.conf.snippet  # [omarchy] pacman repository (edge/aarch64)
 │   └── pipa-hyprland.conf           # 2880x1800@144Hz, touch/stylus, rotation & Freedreno tweaks
 ├── packages/
-│   └── extra-packages.txt           # Curated Hyprland, PipeWire, Freedreno, tablet & CLI stack
+│   └── extra-packages.txt           # pipa-only hardware additions (defaults come from omacom/omarchy)
 └── scripts/
     ├── fetch-pipa-base.sh           # Download base boot.img + rootfs.img from pipa-alarm
     ├── customize-rootfs.sh          # Chroot installer for Omarchy repo, packages & configs
@@ -61,7 +61,8 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 | `PIPA_RELEASE_TAG` | `latest` | Release tag to download |
 | `PIPA_BOOT_URL` / `PIPA_ROOTFS_URL` | *(auto)* | Direct URL overrides |
 | `OMARCHY_CHANNEL` | `edge` | `pkgs.omarchy.org` channel (`edge` recommended for `aarch64`) |
-| `ROOTFS_EXTRA_SIZE` | `8G` | Extra space appended before installing packages |
+| `OMARCHY_REF` | `quattro` | Upstream `omacom/omarchy` branch to clone into `/opt/omarchy` |
+| `ROOTFS_EXTRA_SIZE` | `14G` | Extra space appended before installing packages |
 | `DEFAULT_USER` / `DEFAULT_PASSWORD` | `omarchy` / `omarchy` | Initial non-root user (change password after first boot!) |
 | `AUTO_LOGIN` | `1` | Auto-login `DEFAULT_USER` on `tty1` and auto-start Hyprland |
 | `SKIP_OMARCHY_CLONE` | `0` | Set to `1` to skip cloning `omacom/omarchy` into `/opt/omarchy` |
@@ -73,7 +74,8 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 - **Default credentials:** `omarchy` / `omarchy` (in `wheel` with `sudo`) — **change immediately on first login**
 - **Auto-login:** Enabled by default (`AUTO_LOGIN=1`) on `tty1`, launching `Hyprland` automatically on boot
 - **Display config:** `config/pipa-hyprland.conf` configures `DSI-1` at `2880x1800@144` with scale `2` (`1440x900` logical), 3-finger horizontal swipe (`Hyprland 0.51+` syntax), `SUPER+SHIFT+R` landscape/portrait toggle, and `SUPER+K` toggle for `wvkbd-mobintl` if installed.
-- **Note on missing packages:** Arch Linux ARM and `pkgs.omarchy.org/edge/aarch64` evolve continuously; any unavailable package in `packages/extra-packages.txt` is logged to `out/missing-packages.txt` instead of aborting the image build.
+- **Packages:** Pulled directly from upstream `omacom/omarchy` (`quattro` branch): `install/omarchy-base.packages` + `install/omarchy-aarch64.packages`, excluding `install/omarchy-x86_64-only.packages`, plus only the `pipa` hardware packages in [extra-packages.txt](packages/extra-packages.txt).
+- **Note on missing packages:** Arch Linux ARM and `pkgs.omarchy.org/edge/aarch64` evolve continuously; any unavailable package is logged to `out/missing-packages.txt` instead of aborting the image build.
 
 ## Flashing Overview
 
