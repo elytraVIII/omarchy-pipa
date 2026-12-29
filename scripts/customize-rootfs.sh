@@ -315,29 +315,50 @@ if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
   fi
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
 
-  # Configure tty1 auto-login and auto-start Hyprland when enabled
+  # Configure direct GUI auto-login via greetd (preferred) or tty1 fallback
   if [[ "$AUTO_LOGIN" == "1" ]]; then
-    echo "[chroot] Enabling tty1 auto-login and Hyprland autostart for ${DEFAULT_USER}"
-    mkdir -p /etc/systemd/system/getty@tty1.service.d
-    cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<AUTOLOGIN_EOF
+    if [[ -f /usr/lib/systemd/system/greetd.service || -f /etc/systemd/system/greetd.service ]]; then
+      echo "[chroot] Enabling greetd direct auto-login into Hyprland for ${DEFAULT_USER}"
+      mkdir -p /etc/greetd
+      cat > /etc/greetd/config.toml <<GREETD_EOF
+[terminal]
+vt = 1
+
+[default_session]
+command = "agreety --cmd Hyprland"
+user = "greeter"
+
+[initial_session]
+command = "Hyprland"
+user = "${DEFAULT_USER}"
+GREETD_EOF
+      systemctl enable greetd.service || true
+      systemctl set-default graphical.target || true
+      # Remove getty@tty1 autologin override so it does not compete with greetd
+      rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
+    else
+      echo "[chroot] greetd not found; falling back to tty1 auto-login and Hyprland autostart for ${DEFAULT_USER}"
+      mkdir -p /etc/systemd/system/getty@tty1.service.d
+      cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<AUTOLOGIN_EOF
 [Service]
 ExecStart=
 ExecStart=-/sbin/agetty -o '-p -f -- \\u' --noclear --autologin ${DEFAULT_USER} - \$TERM
 AUTOLOGIN_EOF
 
-    if [[ ! -f "$USER_HOME/.bash_profile" ]]; then
-      touch "$USER_HOME/.bash_profile"
-    fi
-    if ! grep -q 'omarchy-pipa auto-start Hyprland' "$USER_HOME/.bash_profile"; then
-      cat >> "$USER_HOME/.bash_profile" <<'PROFILE_EOF'
+      if [[ ! -f "$USER_HOME/.bash_profile" ]]; then
+        touch "$USER_HOME/.bash_profile"
+      fi
+      if ! grep -q 'omarchy-pipa auto-start Hyprland' "$USER_HOME/.bash_profile"; then
+        cat >> "$USER_HOME/.bash_profile" <<'PROFILE_EOF'
 
 # omarchy-pipa auto-start Hyprland on tty1
 if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" && "$(tty)" == "/dev/tty1" ]] && command -v Hyprland >/dev/null 2>&1; then
   exec Hyprland
 fi
 PROFILE_EOF
+      fi
+      chown "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.bash_profile"
     fi
-    chown "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.bash_profile"
   fi
 fi
 
