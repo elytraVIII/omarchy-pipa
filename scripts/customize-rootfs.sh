@@ -376,6 +376,35 @@ hl.config({
 })
 INPUT_LUA_EOF
   fi
+  # Never flash Hyprland's default logo/wallpaper between Plymouth and omarchy-shell.
+  if [[ -f "$USER_HOME/.config/hypr/looknfeel.lua" ]] && ! grep -q "force_default_wallpaper" "$USER_HOME/.config/hypr/looknfeel.lua"; then
+    cat >> "$USER_HOME/.config/hypr/looknfeel.lua" <<'LOOKNFEEL_LUA_EOF'
+
+-- Never flash Hyprland's default logo/wallpaper between Plymouth and omarchy-shell.
+hl.config({
+  misc = {
+    disable_hyprland_logo = true,
+    disable_splash_rendering = true,
+    force_default_wallpaper = 0,
+    background_color = "rgb(000000)",
+  },
+})
+LOOKNFEEL_LUA_EOF
+  fi
+  if [[ -f /etc/skel/.config/hypr/looknfeel.lua ]] && ! grep -q "force_default_wallpaper" /etc/skel/.config/hypr/looknfeel.lua; then
+    cat >> /etc/skel/.config/hypr/looknfeel.lua <<'LOOKNFEEL_LUA_EOF'
+
+-- Never flash Hyprland's default logo/wallpaper between Plymouth and omarchy-shell.
+hl.config({
+  misc = {
+    disable_hyprland_logo = true,
+    disable_splash_rendering = true,
+    force_default_wallpaper = 0,
+    background_color = "rgb(000000)",
+  },
+})
+LOOKNFEEL_LUA_EOF
+  fi
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
   # Seed Omarchy migration markers so a fresh install does not replay 400+ old upgrade scripts
   if [[ -d /etc/skel/.local/state/omarchy/migrations ]]; then
@@ -395,12 +424,23 @@ INPUT_LUA_EOF
       echo "[chroot] WARNING: Omarchy headless theme seeding exited non-zero; user can run it on first boot."
   fi
 
+  # Configure Omarchy Quickshell lock screen PAM authentication
+  if [[ -x /usr/bin/omarchy-apply-lock ]]; then
+    echo "[chroot] Configuring Omarchy lock screen PAM for ${DEFAULT_USER}"
+    OMARCHY_PATH="${OMARCHY_DIR}" OMARCHY_INSTALL_USER="${DEFAULT_USER}" /usr/bin/omarchy-apply-lock || \
+      echo "[chroot] WARNING: omarchy-apply-lock exited non-zero; run sudo omarchy-apply-lock after boot."
+  fi
+
   # Configure direct GUI auto-login via greetd (preferred) or tty1 fallback
   if [[ "$AUTO_LOGIN" == "1" ]]; then
     if [[ -f /usr/lib/systemd/system/greetd.service || -f /etc/systemd/system/greetd.service ]]; then
-      echo "[chroot] Enabling greetd direct auto-login into Hyprland for ${DEFAULT_USER}"
-      mkdir -p /etc/greetd
-      cat > /etc/greetd/config.toml <<GREETD_EOF
+      if [[ -x /usr/bin/omarchy-system-login ]]; then
+        echo "[chroot] Enabling greetd auto-login + Omarchy splash greeter via omarchy-system-login for ${DEFAULT_USER}"
+        /usr/bin/omarchy-system-login "${DEFAULT_USER}" --autologin
+      else
+        echo "[chroot] Enabling greetd direct auto-login into /usr/bin/start-hyprland for ${DEFAULT_USER}"
+        mkdir -p /etc/greetd
+        cat > /etc/greetd/config.toml <<GREETD_EOF
 [terminal]
 vt = 1
 
@@ -412,6 +452,7 @@ user = "greeter"
 command = "/usr/bin/start-hyprland"
 user = "${DEFAULT_USER}"
 GREETD_EOF
+      fi
       systemctl enable greetd.service || true
       systemctl set-default graphical.target || true
       # Remove getty@tty1 autologin override so it does not compete with greetd
@@ -444,6 +485,14 @@ fi
 
 # Set hostname and UTF-8 locale (required by foot and Omarchy UI)
 echo "omarchy-pipa" > /etc/hostname
+
+# Retain Plymouth splash frame until Hyprland takes over DRM
+mkdir -p /etc/systemd/system/plymouth-quit.service.d
+cat > /etc/systemd/system/plymouth-quit.service.d/10-retain-splash.conf <<'RETAIN_EOF'
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/plymouth quit --retain-splash
+RETAIN_EOF
 
 # Enable graphical Omarchy Plymouth boot splash instead of boot logs
 mkdir -p /etc/mkinitcpio.conf.d

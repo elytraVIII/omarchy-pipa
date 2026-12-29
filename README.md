@@ -95,7 +95,7 @@ sudo ./scripts/pack-image.sh --work-dir work --out-dir out
 
 - **Hostname:** `omarchy-pipa`
 - **Default credentials:** `omarchy` / `omarchy` (in `wheel` with `sudo`) — **change immediately on first login**
-- **Auto-login:** Enabled by default (`AUTO_LOGIN=1`) via `greetd` `initial_session`, booting into `start-hyprland` (with `tty1` fallback if `greetd` isn't present)
+- **Auto-login & lock screen:** Enabled by default (`AUTO_LOGIN=1`) via `omarchy-system-login` (`greetd` with `text_mode = false`, `service = "omarchy-login"`, Omarchy's Quickshell splash greeter, and `login-session` launching `/usr/bin/start-hyprland`), with `omarchy-apply-lock` configuring `omarchy.lock` PAM, `plymouth-quit --retain-splash`, and `force_default_wallpaper = 0` for a seamless boot-to-desktop splash handoff.
 - **Display config:** `config/pipa-hyprland.conf` configures `DSI-1` at `2880x1800@144` with scale `2` (`1440x900` logical), 3-finger horizontal swipe (`Hyprland 0.51+` syntax), `SUPER+SHIFT+R` landscape/portrait toggle, and `SUPER+K` toggle for `wvkbd-mobintl` if installed.
 - **Packages:** Pulled directly from upstream `omacom/omarchy` (`quattro` branch): `install/omarchy-base.packages` + `install/omarchy-aarch64.packages`, excluding `install/omarchy-x86_64-only.packages`, plus only the `pipa` hardware packages in [extra-packages.txt](packages/extra-packages.txt).
 - **Note on missing packages:** Arch Linux ARM and `pkgs.omarchy.org/edge/aarch64` evolve continuously; any unavailable package is logged to `out/missing-packages.txt` instead of aborting the image build.
