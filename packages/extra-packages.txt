@@ -20,5 +20,6 @@ omarchy-themes-backgrounds
 btrfs-progs
 snapper
 
-# Tablet accelerometer / auto-rotation support
+# Tablet accelerometer / auto-rotation + uinput virtual keyboard for omarchy-osk
 iio-sensor-proxy
+ydotool

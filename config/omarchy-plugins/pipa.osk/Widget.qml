@@ -30,6 +30,7 @@ BarWidget {
   readonly property color modBg: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.18)
   readonly property color keyBorder: Qt.rgba(fgColor.r, fgColor.g, fgColor.b, 0.16)
   readonly property string uiFont: Commons.Style.fontFamily || "monospace"
+  readonly property string ydotoolSocket: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/.ydotool_socket"
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -70,37 +71,31 @@ BarWidget {
       return
     }
 
-    var args = ["wtype"]
-    var useMod = root.ctrlActive || root.altActive || root.superActive
-    var holdShift = root.shiftActive && (useMod || def.type === "key")
+    // Send real Linux evdev keycodes via ydotool (/dev/uinput) so Hyprland
+    // shortcuts like Super+K, Super+Return, Ctrl+C, Alt+Tab work identically
+    // to a physical USB keyboard (wtype's synthetic keymap maps keys to Escape).
+    var seq = []
+    var holdShift = (def.type === "char" && !def.sym && !(root.ctrlActive || root.altActive || root.superActive))
+      ? root.upper
+      : root.shiftActive
 
-    if (root.ctrlActive) args.push("-M", "ctrl")
-    if (root.altActive) args.push("-M", "alt")
-    if (root.superActive) args.push("-M", "logo")
-    if (holdShift) args.push("-M", "shift")
-    if (useMod || holdShift) args.push("-s", "25")
+    if (root.ctrlActive) seq.push("29:1")
+    if (root.altActive) seq.push("56:1")
+    if (root.superActive) seq.push("125:1")
+    if (holdShift) seq.push("42:1")
 
-    if (def.type === "key") {
-      args.push("-k", def.key)
-    } else if (def.type === "char") {
-      if (useMod) {
-        // Use valid XKB keysym name for shortcuts like Ctrl+minus, Ctrl+slash, Ctrl+c
-        args.push("-k", def.keysym || def.lower)
-      } else {
-        var out = def.sym
-          ? (root.shiftActive ? def.upper : def.lower)
-          : (root.upper ? def.upper : def.lower)
-        args.push("--", out)
-      }
+    if (def.code !== undefined) {
+      seq.push(def.code + ":1", def.code + ":0")
     }
 
-    if (useMod || holdShift) args.push("-s", "25")
-    if (holdShift) args.push("-m", "shift")
-    if (root.superActive) args.push("-m", "logo")
-    if (root.altActive) args.push("-m", "alt")
-    if (root.ctrlActive) args.push("-m", "ctrl")
+    if (holdShift) seq.push("42:0")
+    if (root.superActive) seq.push("125:0")
+    if (root.altActive) seq.push("56:0")
+    if (root.ctrlActive) seq.push("29:0")
 
-    Quickshell.execDetached(args)
+    if (seq.length > 0) {
+      Quickshell.execDetached(["env", "YDOTOOL_SOCKET=" + root.ydotoolSocket, "ydotool", "key"].concat(seq))
+    }
 
     // Auto-release one-shot sticky modifiers
     root.shiftActive = false
@@ -130,85 +125,85 @@ BarWidget {
   readonly property var rows: [
     // Row 0: Esc, F1-F12, Del, Close
     [
-      { label: "Esc", type: "key", key: "Escape", w: 1.0, modStyle: true },
-      { label: "F1",  type: "key", key: "F1",  w: 0.9, modStyle: true },
-      { label: "F2",  type: "key", key: "F2",  w: 0.9, modStyle: true },
-      { label: "F3",  type: "key", key: "F3",  w: 0.9, modStyle: true },
-      { label: "F4",  type: "key", key: "F4",  w: 0.9, modStyle: true },
-      { label: "F5",  type: "key", key: "F5",  w: 0.9, modStyle: true },
-      { label: "F6",  type: "key", key: "F6",  w: 0.9, modStyle: true },
-      { label: "F7",  type: "key", key: "F7",  w: 0.9, modStyle: true },
-      { label: "F8",  type: "key", key: "F8",  w: 0.9, modStyle: true },
-      { label: "F9",  type: "key", key: "F9",  w: 0.9, modStyle: true },
-      { label: "F10", type: "key", key: "F10", w: 0.9, modStyle: true },
-      { label: "F11", type: "key", key: "F11", w: 0.9, modStyle: true },
-      { label: "F12", type: "key", key: "F12", w: 0.9, modStyle: true },
-      { label: "Del", type: "key", key: "Delete", w: 1.0, modStyle: true },
+      { label: "Esc", type: "key", code: 1,   w: 1.0, modStyle: true },
+      { label: "F1",  type: "key", code: 59,  w: 0.9, modStyle: true },
+      { label: "F2",  type: "key", code: 60,  w: 0.9, modStyle: true },
+      { label: "F3",  type: "key", code: 61,  w: 0.9, modStyle: true },
+      { label: "F4",  type: "key", code: 62,  w: 0.9, modStyle: true },
+      { label: "F5",  type: "key", code: 63,  w: 0.9, modStyle: true },
+      { label: "F6",  type: "key", code: 64,  w: 0.9, modStyle: true },
+      { label: "F7",  type: "key", code: 65,  w: 0.9, modStyle: true },
+      { label: "F8",  type: "key", code: 66,  w: 0.9, modStyle: true },
+      { label: "F9",  type: "key", code: 67,  w: 0.9, modStyle: true },
+      { label: "F10", type: "key", code: 68,  w: 0.9, modStyle: true },
+      { label: "F11", type: "key", code: 87,  w: 0.9, modStyle: true },
+      { label: "F12", type: "key", code: 88,  w: 0.9, modStyle: true },
+      { label: "Del", type: "key", code: 111, w: 1.0, modStyle: true },
       { label: "✕",   type: "close", w: 1.0, closeStyle: true }
     ],
     // Row 1: Numbers
     [
-      { lower: "`", upper: "~", keysym: "grave", type: "char", sym: true, w: 1.0 },
-      { lower: "1", upper: "!", keysym: "1", type: "char", sym: true, w: 1.0 },
-      { lower: "2", upper: "@", keysym: "2", type: "char", sym: true, w: 1.0 },
-      { lower: "3", upper: "#", keysym: "3", type: "char", sym: true, w: 1.0 },
-      { lower: "4", upper: "$", keysym: "4", type: "char", sym: true, w: 1.0 },
-      { lower: "5", upper: "%", keysym: "5", type: "char", sym: true, w: 1.0 },
-      { lower: "6", upper: "^", keysym: "6", type: "char", sym: true, w: 1.0 },
-      { lower: "7", upper: "&", keysym: "7", type: "char", sym: true, w: 1.0 },
-      { lower: "8", upper: "*", keysym: "8", type: "char", sym: true, w: 1.0 },
-      { lower: "9", upper: "(", keysym: "9", type: "char", sym: true, w: 1.0 },
-      { lower: "0", upper: ")", keysym: "0", type: "char", sym: true, w: 1.0 },
-      { lower: "-", upper: "_", keysym: "minus", type: "char", sym: true, w: 1.0 },
-      { lower: "=", upper: "+", keysym: "equal", type: "char", sym: true, w: 1.0 },
-      { label: "⌫", type: "key", key: "BackSpace", w: 1.8, modStyle: true }
+      { lower: "`", upper: "~", code: 41, type: "char", sym: true, w: 1.0 },
+      { lower: "1", upper: "!", code: 2,  type: "char", sym: true, w: 1.0 },
+      { lower: "2", upper: "@", code: 3,  type: "char", sym: true, w: 1.0 },
+      { lower: "3", upper: "#", code: 4,  type: "char", sym: true, w: 1.0 },
+      { lower: "4", upper: "$", code: 5,  type: "char", sym: true, w: 1.0 },
+      { lower: "5", upper: "%", code: 6,  type: "char", sym: true, w: 1.0 },
+      { lower: "6", upper: "^", code: 7,  type: "char", sym: true, w: 1.0 },
+      { lower: "7", upper: "&", code: 8,  type: "char", sym: true, w: 1.0 },
+      { lower: "8", upper: "*", code: 9,  type: "char", sym: true, w: 1.0 },
+      { lower: "9", upper: "(", code: 10, type: "char", sym: true, w: 1.0 },
+      { lower: "0", upper: ")", code: 11, type: "char", sym: true, w: 1.0 },
+      { lower: "-", upper: "_", code: 12, type: "char", sym: true, w: 1.0 },
+      { lower: "=", upper: "+", code: 13, type: "char", sym: true, w: 1.0 },
+      { label: "⌫", type: "key", code: 14, w: 1.8, modStyle: true }
     ],
     // Row 2: QWERTY
     [
-      { label: "Tab", type: "key", key: "Tab", w: 1.4, modStyle: true },
-      { lower: "q", upper: "Q", type: "char", w: 1.0 },
-      { lower: "w", upper: "W", type: "char", w: 1.0 },
-      { lower: "e", upper: "E", type: "char", w: 1.0 },
-      { lower: "r", upper: "R", type: "char", w: 1.0 },
-      { lower: "t", upper: "T", type: "char", w: 1.0 },
-      { lower: "y", upper: "Y", type: "char", w: 1.0 },
-      { lower: "u", upper: "U", type: "char", w: 1.0 },
-      { lower: "i", upper: "I", type: "char", w: 1.0 },
-      { lower: "o", upper: "O", type: "char", w: 1.0 },
-      { lower: "p", upper: "P", type: "char", w: 1.0 },
-      { lower: "[", upper: "{", keysym: "bracketleft", type: "char", sym: true, w: 1.0 },
-      { lower: "]", upper: "}", keysym: "bracketright", type: "char", sym: true, w: 1.0 },
-      { lower: "\\", upper: "|", keysym: "backslash", type: "char", sym: true, w: 1.4 }
+      { label: "Tab", type: "key", code: 15, w: 1.4, modStyle: true },
+      { lower: "q", upper: "Q", code: 16, type: "char", w: 1.0 },
+      { lower: "w", upper: "W", code: 17, type: "char", w: 1.0 },
+      { lower: "e", upper: "E", code: 18, type: "char", w: 1.0 },
+      { lower: "r", upper: "R", code: 19, type: "char", w: 1.0 },
+      { lower: "t", upper: "T", code: 20, type: "char", w: 1.0 },
+      { lower: "y", upper: "Y", code: 21, type: "char", w: 1.0 },
+      { lower: "u", upper: "U", code: 22, type: "char", w: 1.0 },
+      { lower: "i", upper: "I", code: 23, type: "char", w: 1.0 },
+      { lower: "o", upper: "O", code: 24, type: "char", w: 1.0 },
+      { lower: "p", upper: "P", code: 25, type: "char", w: 1.0 },
+      { lower: "[", upper: "{", code: 26, type: "char", sym: true, w: 1.0 },
+      { lower: "]", upper: "}", code: 27, type: "char", sym: true, w: 1.0 },
+      { lower: "\\", upper: "|", code: 43, type: "char", sym: true, w: 1.4 }
     ],
     // Row 3: Home row
     [
       { label: "Caps", type: "mod", mod: "caps", w: 1.7, modStyle: true },
-      { lower: "a", upper: "A", type: "char", w: 1.0 },
-      { lower: "s", upper: "S", type: "char", w: 1.0 },
-      { lower: "d", upper: "D", type: "char", w: 1.0 },
-      { lower: "f", upper: "F", type: "char", w: 1.0 },
-      { lower: "g", upper: "G", type: "char", w: 1.0 },
-      { lower: "h", upper: "H", type: "char", w: 1.0 },
-      { lower: "j", upper: "J", type: "char", w: 1.0 },
-      { lower: "k", upper: "K", type: "char", w: 1.0 },
-      { lower: "l", upper: "L", type: "char", w: 1.0 },
-      { lower: ";", upper: ":", keysym: "semicolon", type: "char", sym: true, w: 1.0 },
-      { lower: "'", upper: "\"", keysym: "apostrophe", type: "char", sym: true, w: 1.0 },
-      { label: "Enter", type: "key", key: "Return", w: 2.1, modStyle: true }
+      { lower: "a", upper: "A", code: 30, type: "char", w: 1.0 },
+      { lower: "s", upper: "S", code: 31, type: "char", w: 1.0 },
+      { lower: "d", upper: "D", code: 32, type: "char", w: 1.0 },
+      { lower: "f", upper: "F", code: 33, type: "char", w: 1.0 },
+      { lower: "g", upper: "G", code: 34, type: "char", w: 1.0 },
+      { lower: "h", upper: "H", code: 35, type: "char", w: 1.0 },
+      { lower: "j", upper: "J", code: 36, type: "char", w: 1.0 },
+      { lower: "k", upper: "K", code: 37, type: "char", w: 1.0 },
+      { lower: "l", upper: "L", code: 38, type: "char", w: 1.0 },
+      { lower: ";", upper: ":", code: 39, type: "char", sym: true, w: 1.0 },
+      { lower: "'", upper: "\"", code: 40, type: "char", sym: true, w: 1.0 },
+      { label: "Enter", type: "key", code: 28, w: 2.1, modStyle: true }
     ],
     // Row 4: Shift row
     [
       { label: "⇧ Shift", type: "mod", mod: "shift", w: 2.2, modStyle: true },
-      { lower: "z", upper: "Z", type: "char", w: 1.0 },
-      { lower: "x", upper: "X", type: "char", w: 1.0 },
-      { lower: "c", upper: "C", type: "char", w: 1.0 },
-      { lower: "v", upper: "V", type: "char", w: 1.0 },
-      { lower: "b", upper: "B", type: "char", w: 1.0 },
-      { lower: "n", upper: "N", type: "char", w: 1.0 },
-      { lower: "m", upper: "M", type: "char", w: 1.0 },
-      { lower: ",", upper: "<", keysym: "comma", type: "char", sym: true, w: 1.0 },
-      { lower: ".", upper: ">", keysym: "period", type: "char", sym: true, w: 1.0 },
-      { lower: "/", upper: "?", keysym: "slash", type: "char", sym: true, w: 1.0 },
+      { lower: "z", upper: "Z", code: 44, type: "char", w: 1.0 },
+      { lower: "x", upper: "X", code: 45, type: "char", w: 1.0 },
+      { lower: "c", upper: "C", code: 46, type: "char", w: 1.0 },
+      { lower: "v", upper: "V", code: 47, type: "char", w: 1.0 },
+      { lower: "b", upper: "B", code: 48, type: "char", w: 1.0 },
+      { lower: "n", upper: "N", code: 49, type: "char", w: 1.0 },
+      { lower: "m", upper: "M", code: 50, type: "char", w: 1.0 },
+      { lower: ",", upper: "<", code: 51, type: "char", sym: true, w: 1.0 },
+      { lower: ".", upper: ">", code: 52, type: "char", sym: true, w: 1.0 },
+      { lower: "/", upper: "?", code: 53, type: "char", sym: true, w: 1.0 },
       { label: "⇧", type: "mod", mod: "shift", w: 1.6, modStyle: true }
     ],
     // Row 5: Modifiers, space, arrows, close
@@ -216,11 +211,11 @@ BarWidget {
       { label: "Ctrl",  type: "mod", mod: "ctrl",  w: 1.3, modStyle: true },
       { label: "Super", type: "mod", mod: "super", w: 1.3, modStyle: true },
       { label: "Alt",   type: "mod", mod: "alt",   w: 1.2, modStyle: true },
-      { label: "Space", type: "key", key: "space", w: 5.5 },
-      { label: "←",     type: "key", key: "Left",  w: 1.0, modStyle: true },
-      { label: "↓",     type: "key", key: "Down",  w: 1.0, modStyle: true },
-      { label: "↑",     type: "key", key: "Up",    w: 1.0, modStyle: true },
-      { label: "→",     type: "key", key: "Right", w: 1.0, modStyle: true },
+      { label: "Space", type: "key", code: 57, w: 5.5 },
+      { label: "←",     type: "key", code: 105, w: 1.0, modStyle: true },
+      { label: "↓",     type: "key", code: 108, w: 1.0, modStyle: true },
+      { label: "↑",     type: "key", code: 103, w: 1.0, modStyle: true },
+      { label: "→",     type: "key", code: 106, w: 1.0, modStyle: true },
       { label: "Hide",  type: "close", w: 1.5, closeStyle: true }
     ]
   ]

@@ -542,6 +542,26 @@ for svc in NetworkManager.service bluetooth.service iio-sensor-proxy.service sea
 done
 # Enable PipeWire PulseAudio socket globally so PulseAudio/Omarchy audio apps work on first login
 systemctl --global enable pipewire-pulse.socket pipewire.socket wireplumber.service || true
+# Allow input group access to /dev/uinput for ydotool/omarchy-osk real evdev shortcuts
+if command -v ydotoold >/dev/null 2>&1; then
+  echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/80-uinput.rules
+  mkdir -p /etc/skel/.config/systemd/user "$USER_HOME/.config/systemd/user"
+  cat > /etc/skel/.config/systemd/user/ydotoold.service <<'YDO_EOF'
+[Unit]
+Description=ydotool daemon for omarchy-osk
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/ydotoold --socket-path=%t/.ydotool_socket --socket-perm=0600
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+YDO_EOF
+  cp -f /etc/skel/.config/systemd/user/ydotoold.service "$USER_HOME/.config/systemd/user/ydotoold.service"
+  chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config/systemd"
+  systemctl --global enable ydotoold.service || true
+fi
 
 # Record full installed package manifest
 pacman -Q > /tmp/omarchy-pipa/pacman-Q.txt || true
