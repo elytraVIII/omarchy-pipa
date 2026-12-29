@@ -444,6 +444,39 @@ if [[ -f /etc/locale.gen ]]; then
 fi
 echo "LANG=en_US.UTF-8" > /etc/locale.conf
 
+# Build and install wvkbd (wvkbd-mobintl) Wayland touch keyboard + toggle helper
+if ! command -v wvkbd-mobintl >/dev/null 2>&1; then
+  echo "[chroot] Building wvkbd-mobintl touch keyboard..."
+  pacman -S --noconfirm --needed base-devel wayland pango cairo fontconfig libxkbcommon scdoc git || true
+  if git clone --depth 1 https://github.com/jjsullivan5196/wvkbd.git /tmp/wvkbd-build; then
+    (
+      cd /tmp/wvkbd-build
+      make -j"$(nproc)" && make install
+    ) || echo "[chroot] WARNING: wvkbd build failed."
+    rm -rf /tmp/wvkbd-build
+  fi
+fi
+if command -v wvkbd-mobintl >/dev/null 2>&1; then
+  cat > /usr/local/bin/pipa-osk-toggle <<'OSK_EOF'
+#!/bin/sh
+if pkill -x wvkbd-mobintl 2>/dev/null; then
+  exit 0
+fi
+exec wvkbd-mobintl -L 300 -H 320
+OSK_EOF
+  chmod 0755 /usr/local/bin/pipa-osk-toggle
+  cat > /usr/share/applications/pipa-osk.desktop <<'DESK_EOF'
+[Desktop Entry]
+Name=On-Screen Keyboard
+Comment=Toggle wvkbd touch keyboard
+Exec=/usr/local/bin/pipa-osk-toggle
+Icon=input-keyboard
+Terminal=false
+Type=Application
+Categories=Utility;Accessibility;
+DESK_EOF
+fi
+
 # Add one-shot first-boot service to expand rootfs to fill partition (btrfs or ext4)
 cat > /etc/systemd/system/omarchy-resize-rootfs.service <<'RESIZE_EOF'
 [Unit]
