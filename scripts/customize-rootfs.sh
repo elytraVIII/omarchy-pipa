@@ -454,6 +454,29 @@ if ! command -v wvkbd-mobintl >/dev/null 2>&1; then
   if git clone --depth 1 https://github.com/jjsullivan5196/wvkbd.git /tmp/wvkbd-build; then
     (
       cd /tmp/wvkbd-build
+      # Add F1-F12 + Del row to the top of the landscape layout (13 units wide)
+      python3 - <<'PY_EOF' || true
+p = "layout.mobintl.h"
+s = open(p).read()
+marker = "static struct key keys_landscape[] = {\n"
+fn_row = """  {"F1", "F1", 1.0, Code, KEY_F1, .scheme = 1},
+  {"F2", "F2", 1.0, Code, KEY_F2, .scheme = 1},
+  {"F3", "F3", 1.0, Code, KEY_F3, .scheme = 1},
+  {"F4", "F4", 1.0, Code, KEY_F4, .scheme = 1},
+  {"F5", "F5", 1.0, Code, KEY_F5, .scheme = 1},
+  {"F6", "F6", 1.0, Code, KEY_F6, .scheme = 1},
+  {"F7", "F7", 1.0, Code, KEY_F7, .scheme = 1},
+  {"F8", "F8", 1.0, Code, KEY_F8, .scheme = 1},
+  {"F9", "F9", 1.0, Code, KEY_F9, .scheme = 1},
+  {"F10", "F10", 1.0, Code, KEY_F10, .scheme = 1},
+  {"F11", "F11", 1.0, Code, KEY_F11, .scheme = 1},
+  {"F12", "F12", 1.0, Code, KEY_F12, .scheme = 1},
+  {"Del", "Del", 1.0, Code, KEY_DELETE, .scheme = 1},
+  {"", "", 0.0, EndRow},
+"""
+if marker in s and "KEY_F1" not in s:
+    open(p, "w").write(s.replace(marker, marker + fn_row, 1))
+PY_EOF
       make -j"$(nproc)" && make install
     ) || echo "[chroot] WARNING: wvkbd build failed."
     rm -rf /tmp/wvkbd-build
@@ -465,7 +488,7 @@ if command -v wvkbd-mobintl >/dev/null 2>&1; then
 if pkill -x wvkbd-mobintl 2>/dev/null; then
   exit 0
 fi
-exec wvkbd-mobintl -L 300 -H 320
+exec wvkbd-mobintl -L 340 -H 320
 OSK_EOF
   chmod 0755 /usr/local/bin/pipa-osk-toggle
   cat > /usr/share/applications/pipa-osk.desktop <<'DESK_EOF'
