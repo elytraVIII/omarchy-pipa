@@ -351,6 +351,25 @@ if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
   fi
   install -D -m 0644 /tmp/omarchy-pipa/pipa-hyprland.conf "$USER_HOME/.config/hypr/pipa-hyprland.conf"
   rm -f "$USER_HOME/.config/hypr/hyprland.conf"
+  # Match touch and stylus orientation to DSI-1 (transform = 3 / 270 deg, camera up)
+  if [[ -f "$USER_HOME/.config/hypr/input.lua" ]] && ! grep -q "pipa touch orientation" "$USER_HOME/.config/hypr/input.lua"; then
+    cat >> "$USER_HOME/.config/hypr/input.lua" <<'INPUT_LUA_EOF'
+
+-- pipa touch orientation (match DSI-1 transform = 3 / 270 deg)
+hl.config({
+  input = {
+    touchdevice = {
+      transform = 3,
+      output = "DSI-1",
+    },
+    tablet = {
+      transform = 3,
+      output = "DSI-1",
+    },
+  },
+})
+INPUT_LUA_EOF
+  fi
   chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config"
   # Seed Omarchy migration markers so a fresh install does not replay 400+ old upgrade scripts
   if [[ -d /etc/skel/.local/state/omarchy/migrations ]]; then
@@ -417,8 +436,13 @@ PROFILE_EOF
   fi
 fi
 
-# Set hostname
+# Set hostname and UTF-8 locale (required by foot and Omarchy UI)
 echo "omarchy-pipa" > /etc/hostname
+if [[ -f /etc/locale.gen ]]; then
+  sed -i 's/^#en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+  locale-gen || true
+fi
+echo "LANG=en_US.UTF-8" > /etc/locale.conf
 
 # Add one-shot first-boot service to expand rootfs to fill partition (btrfs or ext4)
 cat > /etc/systemd/system/omarchy-resize-rootfs.service <<'RESIZE_EOF'
