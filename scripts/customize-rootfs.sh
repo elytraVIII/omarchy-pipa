@@ -135,6 +135,7 @@ cp -f "$REPO_ROOT/config/pacman-omarchy.conf.snippet" "$MNT/tmp/omarchy-pipa/pac
 cp -f "$REPO_ROOT/config/pipa-hyprland.conf" "$MNT/tmp/omarchy-pipa/pipa-hyprland.conf"
 cp -f "$REPO_ROOT/packages/extra-packages.txt" "$MNT/tmp/omarchy-pipa/extra-packages.txt"
 cp -f "$REPO_ROOT/scripts/patch-osk-inset.py" "$MNT/tmp/omarchy-pipa/patch-osk-inset.py"
+cp -f "$REPO_ROOT/config/pacman-hooks/90-omarchy-osk-inset.hook" "$MNT/tmp/omarchy-pipa/90-omarchy-osk-inset.hook"
 if [[ -d "$REPO_ROOT/config/omarchy-plugins/pipa.osk" ]]; then
   cp -a "$REPO_ROOT/config/omarchy-plugins/pipa.osk" "$MNT/tmp/omarchy-pipa/pipa.osk"
 fi
@@ -527,8 +528,14 @@ DESK_EOF
     done
     chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config/omarchy"
   fi
-  if [[ -f /tmp/omarchy-pipa/patch-osk-inset.py && -d "${OMARCHY_DIR}/shell" ]]; then
-    python3 /tmp/omarchy-pipa/patch-osk-inset.py "${OMARCHY_DIR}/shell" || true
+  if [[ -f /tmp/omarchy-pipa/patch-osk-inset.py ]]; then
+    install -D -m 0755 /tmp/omarchy-pipa/patch-osk-inset.py /usr/local/lib/omarchy-osk/patch-osk-inset.py
+    if [[ -f /tmp/omarchy-pipa/90-omarchy-osk-inset.hook ]]; then
+      install -D -m 0644 /tmp/omarchy-pipa/90-omarchy-osk-inset.hook /etc/pacman.d/hooks/90-omarchy-osk-inset.hook
+    fi
+    if [[ -d "${OMARCHY_DIR}/shell" ]]; then
+      /usr/bin/python3 /usr/local/lib/omarchy-osk/patch-osk-inset.py "${OMARCHY_DIR}/shell" || true
+    fi
   fi
 fi
 
