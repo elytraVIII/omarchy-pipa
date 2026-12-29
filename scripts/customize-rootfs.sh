@@ -442,10 +442,23 @@ fi
 # Set hostname and UTF-8 locale (required by foot and Omarchy UI)
 echo "omarchy-pipa" > /etc/hostname
 if [[ -f /etc/locale.gen ]]; then
-  sed -i 's/^#en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+  sed -i 's/^# *en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
   locale-gen || true
 fi
 echo "LANG=en_US.UTF-8" > /etc/locale.conf
+if ! grep -q '^LANG=' /etc/environment 2>/dev/null; then
+  echo "LANG=en_US.UTF-8" >> /etc/environment
+fi
+# Seed Omarchy screensaver branding text from logo.txt so it shows the full logo
+if [[ -f "${OMARCHY_DIR}/logo.txt" ]]; then
+  mkdir -p /etc/skel/.config/omarchy/branding
+  cp -f "${OMARCHY_DIR}/logo.txt" /etc/skel/.config/omarchy/branding/screensaver.txt
+  if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
+    mkdir -p "$USER_HOME/.config/omarchy/branding"
+    cp -f "${OMARCHY_DIR}/logo.txt" "$USER_HOME/.config/omarchy/branding/screensaver.txt"
+    chown -R "${DEFAULT_USER}:${DEFAULT_USER}" "$USER_HOME/.config/omarchy/branding"
+  fi
+fi
 
 # Build and install wvkbd (wvkbd-mobintl) Wayland touch keyboard + toggle helper
 if ! command -v wvkbd-mobintl >/dev/null 2>&1; then

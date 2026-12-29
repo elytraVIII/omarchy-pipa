@@ -270,6 +270,7 @@ BarWidget {
           ns === "omarchy-polkit" ||
           ns === "omarchy-shutdown" ||
           ns === "omarchy-restart-cover" ||
+          ns === "org.omarchy.screensaver" ||
           ns === "omarchy-background" ||
           ns === "owe-background" ||
           ns.indexOf("omarchy-bar") === 0 ||
