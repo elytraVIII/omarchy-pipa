@@ -11,6 +11,7 @@ BarWidget {
   moduleName: "pipa.osk"
 
   property bool keyboardOpen: false
+  property bool fabTucked: false
   property bool shiftActive: false
   property bool capsActive: false
   property bool ctrlActive: false
@@ -40,6 +41,8 @@ BarWidget {
       root.ctrlActive = false
       root.altActive = false
       root.superActive = false
+      root.fabTucked = false
+      fabIdleTimer.restart()
     }
   }
 
@@ -49,6 +52,8 @@ BarWidget {
     root.ctrlActive = false
     root.altActive = false
     root.superActive = false
+    root.fabTucked = false
+    fabIdleTimer.restart()
   }
 
   function sendKey(def) {
@@ -237,7 +242,16 @@ BarWidget {
     }
   }
 
-  // Small floating circle on the right edge (auto-hides while keyboard is open)
+  // Auto-tuck the floating circle into the right edge after 4 seconds idle
+  Timer {
+    id: fabIdleTimer
+    interval: 4000
+    running: !root.keyboardOpen && !root.fabTucked
+    repeat: false
+    onTriggered: root.fabTucked = true
+  }
+
+  // Small floating circle on the right edge (auto-tucks when idle, hides while keyboard is open)
   PanelWindow {
     id: fabWindow
     visible: !root.keyboardOpen
@@ -247,11 +261,11 @@ BarWidget {
       right: true
     }
     margins {
-      right: 14
+      right: 0
     }
 
-    implicitWidth: 46
-    implicitHeight: 46
+    implicitWidth: 60
+    implicitHeight: 50
 
     WlrLayershell.namespace: "omarchy-osk-fab"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -260,12 +274,18 @@ BarWidget {
 
     Rectangle {
       id: fab
-      anchors.fill: parent
+      width: 46
+      height: 46
+      anchors.verticalCenter: parent.verticalCenter
+      x: root.fabTucked ? 32 : 2
       radius: width / 2
-      color: fabMouse.pressed ? root.accentColor : Qt.rgba(root.bgColor.r, root.bgColor.g, root.bgColor.b, 0.88)
+      opacity: root.fabTucked ? 0.30 : 0.92
+      color: fabMouse.pressed ? root.accentColor : root.bgColor
       border.width: 1.5
       border.color: root.accentColor
 
+      Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
       Behavior on color { ColorAnimation { duration: 120 } }
 
       Text {
@@ -280,6 +300,11 @@ BarWidget {
         id: fabMouse
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
+        hoverEnabled: true
+        onEntered: {
+          root.fabTucked = false
+          fabIdleTimer.restart()
+        }
         onClicked: root.keyboardOpen = true
       }
     }

@@ -540,6 +540,8 @@ for svc in NetworkManager.service bluetooth.service iio-sensor-proxy.service sea
     systemctl enable "$svc" || true
   fi
 done
+# Enable PipeWire PulseAudio socket globally so PulseAudio/Omarchy audio apps work on first login
+systemctl --global enable pipewire-pulse.socket pipewire.socket wireplumber.service || true
 
 # Record full installed package manifest
 pacman -Q > /tmp/omarchy-pipa/pacman-Q.txt || true
