@@ -198,7 +198,7 @@ BarWidget {
 
   Process {
     id: floatingSnapshotProc
-    command: ["sh", "-c", "printf '%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n' \"$(hyprctl -j monitors)\" \"$(hyprctl -j clients)\" \"$(hyprctl -j getoption plugin:hyprbars:bar_height 2>/dev/null || echo '{}')\" \"$(hyprctl -j getoption general:border_size 2>/dev/null || echo '{}')\""]
+    command: ["sh", "-c", "printf '%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n' \"$(hyprctl -j monitors)\" \"$(hyprctl -j clients)\" \"$(hyprctl -j getoption plugin:hyprbars:bar_height 2>/dev/null || echo '{}')\" \"$(hyprctl -j getoption general:border_size 2>/dev/null || echo '{}')\" \"$(hyprctl -j cursorpos 2>/dev/null || echo '{}')\""]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyFloatingFit(text)
@@ -266,6 +266,26 @@ BarWidget {
     }
 
     var cmds = []
+
+    // omarchy-hyprland-titlebars checks pointer coords (getMouseCoordsInternal)
+    // in inputIsValid() even for touch events. If the pointer is parked inside
+    // the OSK strip on this monitor, nudge it above the keyboard so window
+    // titlebar buttons (minimize/maximize/tile/close) stay responsive.
+    if (parts.length >= 5) {
+      try {
+        var cur = JSON.parse(parts[4])
+        var monX = mon.x || 0
+        var monY = mon.y || 0
+        var oskTop = monY + logH - root.keyboardHeight
+        if (cur && typeof cur.x === "number" && typeof cur.y === "number"
+            && cur.x >= monX && cur.x < monX + logW
+            && cur.y >= oskTop && cur.y < monY + logH) {
+          var safeCursorY = Math.max(monY + topPad + 40, oskTop - 40)
+          cmds.push("dispatch hl.dsp.cursor.move({ x = " + Math.round(cur.x) + ", y = " + Math.round(safeCursorY) + " })")
+        }
+      } catch (e) {}
+    }
+
     for (var j = 0; j < clients.length; j++) {
       var c = clients[j]
       if (!c || !c.address || !c.floating || c.fullscreen || c.mapped === false || c.hidden === true) continue

@@ -115,8 +115,29 @@ def patch_overlay_window(shell_dir, check_only):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
-    if "respectsOskInset" in src:
+    if "readonly property int topInset:" in src:
         print(f"skip (already patched): {path}")
+        return
+
+    # Upgrade v1 (bottomInset-only) patch in place to also reserve topInset
+    if "respectsOskInset" in src:
+        old_block = "  readonly property int usableHeight: Math.max(0, height - bottomInset)\n"
+        new_block = (
+            "  // Top inset reserved by a top bar (e.g. omarchy-bar) from Hyprland's\n"
+            "  // monitor reserved array [left, top, right, bottom].\n"
+            "  readonly property int topInset: {\n"
+            "    if (!targetMonitor || !targetMonitor.lastIpcObject || !targetMonitor.lastIpcObject.reserved) return 0\n"
+            "    return Math.max(0, Math.round(targetMonitor.lastIpcObject.reserved[1] || 0))\n"
+            "  }\n"
+            "  readonly property int usableHeight: Math.max(0, height - topInset - bottomInset)\n"
+        )
+        old_mask = "    height: window.usableHeight\n"
+        new_mask = "    height: Math.max(0, window.height - window.bottomInset)\n"
+        if old_block not in src or old_mask not in src:
+            print(f"WARN: {path} unexpected v1 layout; skipping topInset upgrade", file=sys.stderr)
+            return
+        src = src.replace(old_block, new_block, 1).replace(old_mask, new_mask, 1)
+        write_text(path, src, check_only)
         return
 
     replacements = [
@@ -131,7 +152,7 @@ def patch_overlay_window(shell_dir, check_only):
             "\n"
             "  // Bottom inset reserved by an active on-screen keyboard (logical pixels).\n"
             "  // The fullscreen scrim still covers the entire output; overlay cards size\n"
-            "  // and position themselves within usableHeight to stay above the keyboard.\n"
+            "  // and position themselves within [topInset, height - bottomInset].\n"
             "  readonly property int liveScreenCount: {\n"
             "    var count = 0\n"
             "    for (var i = 0; i < Quickshell.screens.length; i++) {\n"
@@ -144,7 +165,13 @@ def patch_overlay_window(shell_dir, check_only):
             "    var raw = Commons.OskState.insetForScreen(targetScreen.name, liveScreenCount > 1)\n"
             "    return Math.min(raw, Math.max(0, Math.round(height * 0.75)))\n"
             "  }\n"
-            "  readonly property int usableHeight: Math.max(0, height - bottomInset)\n",
+            "  // Top inset reserved by a top bar (e.g. omarchy-bar) from Hyprland's\n"
+            "  // monitor reserved array [left, top, right, bottom].\n"
+            "  readonly property int topInset: {\n"
+            "    if (!targetMonitor || !targetMonitor.lastIpcObject || !targetMonitor.lastIpcObject.reserved) return 0\n"
+            "    return Math.max(0, Math.round(targetMonitor.lastIpcObject.reserved[1] || 0))\n"
+            "  }\n"
+            "  readonly property int usableHeight: Math.max(0, height - topInset - bottomInset)\n",
         ),
         (
             "    if (shown) Hyprland.refreshMonitors()\n",
@@ -168,7 +195,7 @@ def patch_overlay_window(shell_dir, check_only):
             "    x: 0\n"
             "    y: 0\n"
             "    width: window.width\n"
-            "    height: window.usableHeight\n"
+            "    height: Math.max(0, window.height - window.bottomInset)\n"
             "  }\n",
         ),
     ]
@@ -193,8 +220,56 @@ def patch_menu(shell_dir, check_only):
     if "oskInsetFile" in src:
         print(f"skip (legacy patch present — reinstall omarchy package to migrate): {path}")
         return
-    if "respectsOskInset: true" in src:
+    if "onTopInsetChanged:" in src:
         print(f"skip (already patched): {path}")
+        return
+
+    # Upgrade v1 patch in place to respect panel.topInset
+    if "respectsOskInset: true" in src:
+        v1_upgrades = [
+            (
+                "var top = panel.cardTop >= 0 ? panel.cardTop : Style.gapsOut",
+                "var top = panel.cardTop >= 0 ? panel.cardTop : panel.topInset + Style.gapsOut",
+            ),
+            (
+                "var available = panel.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+                "var available = panel.topInset + panel.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+            ),
+            (
+                "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((usableHeight - root.cardHeight) / 2))",
+                "readonly property int centeredTop: Math.max(topInset + Style.gapsOut, topInset + Math.round((usableHeight - root.cardHeight) / 2))",
+            ),
+            (
+                "    onBottomInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n",
+                "    onBottomInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n"
+                "    onTopInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n",
+            ),
+            (
+                "    MouseArea {\n"
+                "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
+                "      height: panel.usableHeight\n"
+                "      onClicked: root.cancel()\n"
+                "    }\n",
+                "    MouseArea {\n"
+                "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
+                "      height: panel.topInset + panel.usableHeight\n"
+                "      onClicked: root.cancel()\n"
+                "    }\n",
+            ),
+            (
+                "height: Math.min(root.cardHeight, panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+                "height: Math.min(root.cardHeight, panel.topInset + panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+            ),
+        ]
+        changed = 0
+        for old, new in v1_upgrades:
+            if old in src:
+                src = src.replace(old, new)
+                changed += 1
+        if changed == 0:
+            print(f"WARN: {path} v1 topInset upgrade matched 0 snippets", file=sys.stderr)
+            return
+        write_text(path, src, check_only)
         return
 
     replacements = [
@@ -204,13 +279,14 @@ def patch_menu(shell_dir, check_only):
             '    respectsOskInset: true\n'
             '    WlrLayershell.namespace: "omarchy-menu"\n',
         ),
-        # Unfreeze cardTop/maxRowsHeight when bottomInset changes
+        # Unfreeze cardTop/maxRowsHeight when bottomInset or topInset changes
         (
             "    onShownChanged: if (!shown) { cardTop = -1; maxRowsHeight = -1 }\n",
             "    onShownChanged: if (!shown) { cardTop = -1; maxRowsHeight = -1 }\n"
-            "    onBottomInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n",
+            "    onBottomInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n"
+            "    onTopInsetChanged: { cardTop = -1; maxRowsHeight = -1 }\n",
         ),
-        # Constrain backdrop dismiss MouseArea to usableHeight
+        # Constrain backdrop dismiss MouseArea above OSK
         (
             "    MouseArea {\n"
             "      anchors.fill: parent\n"
@@ -218,7 +294,7 @@ def patch_menu(shell_dir, check_only):
             "    }\n",
             "    MouseArea {\n"
             "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
-            "      height: panel.usableHeight\n"
+            "      height: panel.topInset + panel.usableHeight\n"
             "      onClicked: root.cancel()\n"
             "    }\n",
         ),
@@ -230,16 +306,20 @@ def patch_menu(shell_dir, check_only):
             "panel.usableHeight - Style.gapsOut * 2)",
         ),
         (
+            "var top = panel.cardTop >= 0 ? panel.cardTop : Style.gapsOut",
+            "var top = panel.cardTop >= 0 ? panel.cardTop : panel.topInset + Style.gapsOut",
+        ),
+        (
             "var available = panel.height - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
-            "var available = panel.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
+            "var available = panel.topInset + panel.usableHeight - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contentSpacing",
         ),
         (
             "var room = panel.cardTop >= 0 && !panel.button ? panel.height - panel.cardTop - Style.gapsOut : panel.room",
-            "var room = panel.cardTop >= 0 && !panel.button ? panel.usableHeight - panel.cardTop - Style.gapsOut : panel.room",
+            "var room = panel.cardTop >= 0 && !panel.button ? panel.topInset + panel.usableHeight - panel.cardTop - Style.gapsOut : panel.room",
         ),
         (
             "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - root.cardHeight) / 2))",
-            "readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((usableHeight - root.cardHeight) / 2))",
+            "readonly property int centeredTop: Math.max(topInset + Style.gapsOut, topInset + Math.round((usableHeight - root.cardHeight) / 2))",
         ),
         (
             "readonly property int room: height - Style.gapsOut * 2 - (button && !button.vertical ? barThickness : 0)",
@@ -247,19 +327,19 @@ def patch_menu(shell_dir, check_only):
         ),
         (
             "besideButton(at.y, button.height, card.height, height))",
-            "besideButton(at.y, button.height, card.height, usableHeight))",
+            "besideButton(at.y, button.height, card.height, topInset + usableHeight))",
         ),
         (
             'besideBar("top", card.height, height))',
-            'besideBar("top", card.height, usableHeight))',
+            'besideBar("top", card.height, topInset + usableHeight))',
         ),
         (
             "height: Math.min(root.cardHeight, panel.height - Style.gapsOut - panel.effectiveCardTop)",
-            "height: Math.min(root.cardHeight, panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+            "height: Math.min(root.cardHeight, panel.topInset + panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
         ),
         (
             "height: Math.min(root.cardHeight, panel.button ? panel.room : panel.height - Style.gapsOut - panel.effectiveCardTop)",
-            "height: Math.min(root.cardHeight, panel.button ? panel.room : panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
+            "height: Math.min(root.cardHeight, panel.button ? panel.room : panel.topInset + panel.usableHeight - Style.gapsOut - panel.effectiveCardTop)",
         ),
     ]
 
@@ -289,8 +369,21 @@ def patch_centered_card(shell_dir, rel_path, max_height_expr, namespace, dismiss
     if "oskInsetFile" in src:
         print(f"skip (legacy patch present — reinstall omarchy package to migrate): {path}")
         return
-    if "respectsOskInset: true" in src:
+    if "panel.topInset + Math.round((panel.usableHeight - height) / 2)" in src:
         print(f"skip (already patched): {path}")
+        return
+
+    # Upgrade v1 patch in place to respect panel.topInset
+    if "respectsOskInset: true" in src:
+        old_y = "      y: Math.max(Style.gapsOut, Math.round((panel.usableHeight - height) / 2))\n"
+        new_y = "      y: Math.max(panel.topInset + Style.gapsOut, panel.topInset + Math.round((panel.usableHeight - height) / 2))\n"
+        old_h = "      height: panel.usableHeight\n"
+        new_h = "      height: panel.topInset + panel.usableHeight\n"
+        if old_y not in src or old_h not in src:
+            print(f"WARN: {path} unexpected v1 layout; skipping topInset upgrade", file=sys.stderr)
+            return
+        src = src.replace(old_y, new_y, 1).replace(old_h, new_h, 1)
+        write_text(path, src, check_only)
         return
 
     replacements = [
@@ -310,14 +403,14 @@ def patch_centered_card(shell_dir, rel_path, max_height_expr, namespace, dismiss
             f"    }}\n",
             f"    MouseArea {{\n"
             f"      anchors {{ top: parent.top; left: parent.left; right: parent.right }}\n"
-            f"      height: panel.usableHeight\n"
+            f"      height: panel.topInset + panel.usableHeight\n"
             f"      onClicked: {dismiss_call}\n"
             f"    }}\n",
         ),
         (
             "      anchors.centerIn: parent\n",
             "      anchors.horizontalCenter: parent.horizontalCenter\n"
-            "      y: Math.max(Style.gapsOut, Math.round((panel.usableHeight - height) / 2))\n",
+            "      y: Math.max(panel.topInset + Style.gapsOut, panel.topInset + Math.round((panel.usableHeight - height) / 2))\n",
         ),
     ]
     missing = []
@@ -338,8 +431,21 @@ def patch_app_grid(shell_dir, check_only):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
-    if "respectsOskInset: true" in src:
+    if "panel.topInset + Math.round((panel.usableHeight - height) / 2)" in src:
         print(f"skip (already patched): {path}")
+        return
+
+    # Upgrade v1 patch in place to respect panel.topInset
+    if "respectsOskInset: true" in src:
+        old_y = "      y: Math.max(root.verticalMargin, Math.round((panel.usableHeight - height) / 2))\n"
+        new_y = "      y: Math.max(panel.topInset + root.verticalMargin, panel.topInset + Math.round((panel.usableHeight - height) / 2))\n"
+        old_h = "      height: panel.usableHeight\n"
+        new_h = "      height: panel.topInset + panel.usableHeight\n"
+        if old_y not in src or old_h not in src:
+            print(f"WARN: {path} unexpected v1 layout; skipping topInset upgrade", file=sys.stderr)
+            return
+        src = src.replace(old_y, new_y, 1).replace(old_h, new_h, 1)
+        write_text(path, src, check_only)
         return
 
     replacements = [
@@ -359,13 +465,13 @@ def patch_app_grid(shell_dir, check_only):
             "      acceptedButtons: Qt.LeftButton | Qt.RightButton\n",
             "    MouseArea {\n"
             "      anchors { top: parent.top; left: parent.left; right: parent.right }\n"
-            "      height: panel.usableHeight\n"
+            "      height: panel.topInset + panel.usableHeight\n"
             "      acceptedButtons: Qt.LeftButton | Qt.RightButton\n",
         ),
         (
             "      anchors.centerIn: parent\n",
             "      anchors.horizontalCenter: parent.horizontalCenter\n"
-            "      y: Math.max(root.verticalMargin, Math.round((panel.usableHeight - height) / 2))\n",
+            "      y: Math.max(panel.topInset + root.verticalMargin, panel.topInset + Math.round((panel.usableHeight - height) / 2))\n",
         ),
     ]
     missing = []
