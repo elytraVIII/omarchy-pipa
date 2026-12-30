@@ -198,7 +198,7 @@ BarWidget {
 
   Process {
     id: floatingSnapshotProc
-    command: ["sh", "-c", "printf '%s\\n__OMARCHY_OSK_SEP__\\n%s\\n' \"$(hyprctl -j monitors)\" \"$(hyprctl -j clients)\""]
+    command: ["sh", "-c", "printf '%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n__OMARCHY_OSK_SEP__\\n%s\\n' \"$(hyprctl -j monitors)\" \"$(hyprctl -j clients)\" \"$(hyprctl -j getoption plugin:hyprbars:bar_height 2>/dev/null || echo '{}')\" \"$(hyprctl -j getoption general:border_size 2>/dev/null || echo '{}')\""]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyFloatingFit(text)
@@ -208,7 +208,7 @@ BarWidget {
   function applyFloatingFit(raw) {
     if (!root.keyboardOpen) return
     var parts = String(raw || "").split("\n__OMARCHY_OSK_SEP__\n")
-    if (parts.length !== 2) return
+    if (parts.length < 2) return
     var monitors, clients
     try {
       monitors = JSON.parse(parts[0])
@@ -217,6 +217,21 @@ BarWidget {
       return
     }
     if (!Array.isArray(monitors) || !Array.isArray(clients)) return
+
+    var titlebarHeight = 30
+    var borderSize = 2
+    if (parts.length >= 3) {
+      try {
+        var barOpt = JSON.parse(parts[2])
+        if (barOpt && typeof barOpt.int === "number" && barOpt.int >= 0) titlebarHeight = barOpt.int
+      } catch (e) {}
+    }
+    if (parts.length >= 4) {
+      try {
+        var borderOpt = JSON.parse(parts[3])
+        if (borderOpt && typeof borderOpt.int === "number" && borderOpt.int >= 0) borderSize = borderOpt.int
+      } catch (e) {}
+    }
 
     var mon = null
     for (var i = 0; i < monitors.length; i++) {
@@ -235,7 +250,6 @@ BarWidget {
     var topPad = (mon.reserved && mon.reserved.length > 1) ? mon.reserved[1] : 0
     var safeTop = (mon.y || 0) + topPad + 8
     var safeBottom = (mon.y || 0) + logH - root.keyboardHeight - 8
-    var availH = Math.max(120, safeBottom - safeTop)
     var wsId = mon.activeWorkspace ? mon.activeWorkspace.id : -1
 
     var nextSaved = ({})
@@ -254,12 +268,27 @@ BarWidget {
       var cy = Math.round(c.at[1])
       var cw = Math.round(c.size[0])
       var ch = Math.round(c.size[1])
-      if (cy + ch <= safeBottom) continue
+      var hasTitlebar = false
+      if (Array.isArray(c.tags)) {
+        for (var t = 0; t < c.tags.length; t++) {
+          if (String(c.tags[t]).indexOf("omarchy-titlebar") === 0) {
+            hasTitlebar = true
+            break
+          }
+        }
+      }
+      // Hyprland's client `at.y` excludes the hyprbars titlebar and top border.
+      // Reserve both so moving a window up never tucks its titlebar buttons
+      // under the top bar (omarchy-bar).
+      var winSafeTop = safeTop + (hasTitlebar ? titlebarHeight : 0) + borderSize
+      var winSafeBottom = safeBottom - borderSize
+      if (cy + ch <= winSafeBottom && cy >= winSafeTop) continue
       if (!(c.address in nextSaved)) {
         nextSaved[c.address] = { x: cx, y: cy, w: cw, h: ch }
       }
-      var newH = Math.min(ch, availH)
-      var newY = Math.max(safeTop, safeBottom - newH)
+      var winAvailH = Math.max(120, winSafeBottom - winSafeTop)
+      var newH = Math.min(ch, winAvailH)
+      var newY = Math.max(winSafeTop, winSafeBottom - newH)
       if (newH !== ch) {
         cmds.push("dispatch hl.dsp.window.resize({ window = \"address:" + c.address + "\", x = " + cw + ", y = " + newH + " })")
       }
