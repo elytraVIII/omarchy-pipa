@@ -246,10 +246,17 @@ BarWidget {
 
     var rotated = (mon.transform % 2) === 1
     var scale = mon.scale || 1
+    var logW = Math.round((rotated ? mon.height : mon.width) / scale)
     var logH = Math.round((rotated ? mon.width : mon.height) / scale)
-    var topPad = (mon.reserved && mon.reserved.length > 1) ? mon.reserved[1] : 0
+    var res = Array.isArray(mon.reserved) ? mon.reserved : [0, 0, 0, 0]
+    var leftPad = res[0] || 0
+    var topPad = res[1] || 0
+    var rightPad = res[2] || 0
+    var bottomPad = res[3] || 0
+    var safeLeft = (mon.x || 0) + leftPad + 8
+    var safeRight = (mon.x || 0) + logW - rightPad - 8
     var safeTop = (mon.y || 0) + topPad + 8
-    var safeBottom = (mon.y || 0) + logH - root.keyboardHeight - 8
+    var safeBottom = (mon.y || 0) + logH - Math.max(bottomPad, root.keyboardHeight) - 8
     var wsId = mon.activeWorkspace ? mon.activeWorkspace.id : -1
 
     var nextSaved = ({})
@@ -277,23 +284,28 @@ BarWidget {
           }
         }
       }
-      // Hyprland's client `at.y` excludes the hyprbars titlebar and top border.
-      // Reserve both so moving a window up never tucks its titlebar buttons
-      // under the top bar (omarchy-bar).
+      // Hyprland's client `at` excludes the hyprbars titlebar and borders.
+      // Reserve all four bar edges (mon.reserved) plus decorations so a window
+      // always resizes cleanly beside the bar and above the keyboard.
+      var winSafeLeft = safeLeft + borderSize
+      var winSafeRight = safeRight - borderSize
       var winSafeTop = safeTop + (hasTitlebar ? titlebarHeight : 0) + borderSize
       var winSafeBottom = safeBottom - borderSize
-      if (cy + ch <= winSafeBottom && cy >= winSafeTop) continue
+      if (cx >= winSafeLeft && cx + cw <= winSafeRight && cy >= winSafeTop && cy + ch <= winSafeBottom) continue
       if (!(c.address in nextSaved)) {
         nextSaved[c.address] = { x: cx, y: cy, w: cw, h: ch }
       }
+      var winAvailW = Math.max(120, winSafeRight - winSafeLeft)
       var winAvailH = Math.max(120, winSafeBottom - winSafeTop)
+      var newW = Math.min(cw, winAvailW)
       var newH = Math.min(ch, winAvailH)
-      var newY = Math.max(winSafeTop, winSafeBottom - newH)
-      if (newH !== ch) {
-        cmds.push("dispatch hl.dsp.window.resize({ window = \"address:" + c.address + "\", x = " + cw + ", y = " + newH + " })")
+      var newX = Math.max(winSafeLeft, Math.min(cx, winSafeRight - newW))
+      var newY = Math.max(winSafeTop, Math.min(cy, winSafeBottom - newH))
+      if (newW !== cw || newH !== ch) {
+        cmds.push("dispatch hl.dsp.window.resize({ window = \"address:" + c.address + "\", x = " + newW + ", y = " + newH + " })")
       }
-      if (newY !== cy) {
-        cmds.push("dispatch hl.dsp.window.move({ window = \"address:" + c.address + "\", x = " + cx + ", y = " + newY + " })")
+      if (newX !== cx || newY !== cy) {
+        cmds.push("dispatch hl.dsp.window.move({ window = \"address:" + c.address + "\", x = " + newX + ", y = " + newY + " })")
       }
     }
 
