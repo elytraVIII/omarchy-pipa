@@ -431,8 +431,19 @@ def patch_app_grid(shell_dir, check_only):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
-    if "panel.topInset + Math.round((panel.usableHeight - height) / 2)" in src:
+    if "panel.height - panel.bottomInset - height - Style.gapsOut" in src:
         print(f"skip (already patched): {path}")
+        return
+
+    # Upgrade v2 patch in place to clamp appGridMenu popup above OSK and below top bar
+    if "panel.topInset + Math.round((panel.usableHeight - height) / 2)" in src:
+        old_popup_y = "      y: Math.min(root.menuPoint.y, panel.height - height - Style.gapsOut)\n"
+        new_popup_y = "      y: Math.max(panel.topInset + Style.gapsOut, Math.min(root.menuPoint.y, panel.height - panel.bottomInset - height - Style.gapsOut))\n"
+        if old_popup_y not in src:
+            print(f"skip (already patched): {path}")
+            return
+        src = src.replace(old_popup_y, new_popup_y, 1)
+        write_text(path, src, check_only)
         return
 
     # Upgrade v1 patch in place to respect panel.topInset
@@ -445,6 +456,10 @@ def patch_app_grid(shell_dir, check_only):
             print(f"WARN: {path} unexpected v1 layout; skipping topInset upgrade", file=sys.stderr)
             return
         src = src.replace(old_y, new_y, 1).replace(old_h, new_h, 1)
+        old_popup_y = "      y: Math.min(root.menuPoint.y, panel.height - height - Style.gapsOut)\n"
+        new_popup_y = "      y: Math.max(panel.topInset + Style.gapsOut, Math.min(root.menuPoint.y, panel.height - panel.bottomInset - height - Style.gapsOut))\n"
+        if old_popup_y in src:
+            src = src.replace(old_popup_y, new_popup_y, 1)
         write_text(path, src, check_only)
         return
 
@@ -472,6 +487,10 @@ def patch_app_grid(shell_dir, check_only):
             "      anchors.centerIn: parent\n",
             "      anchors.horizontalCenter: parent.horizontalCenter\n"
             "      y: Math.max(panel.topInset + root.verticalMargin, panel.topInset + Math.round((panel.usableHeight - height) / 2))\n",
+        ),
+        (
+            "      y: Math.min(root.menuPoint.y, panel.height - height - Style.gapsOut)\n",
+            "      y: Math.max(panel.topInset + Style.gapsOut, Math.min(root.menuPoint.y, panel.height - panel.bottomInset - height - Style.gapsOut))\n",
         ),
     ]
     missing = []
