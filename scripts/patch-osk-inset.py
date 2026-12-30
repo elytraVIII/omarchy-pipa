@@ -893,7 +893,7 @@ Item {
 
 def patch_lock_view(shell_dir, check_only):
     osk_path = os.path.join(shell_dir, "plugins/lock/LockOsk.qml")
-    if os.path.isfile(osk_path) and "hasPhysicalKeyboard" in open(osk_path, "r", encoding="utf-8").read():
+    if os.path.isfile(osk_path) and open(osk_path, "r", encoding="utf-8").read() == LOCK_OSK_QML:
         print(f"skip (already present): {osk_path}")
     else:
         write_text(osk_path, LOCK_OSK_QML, check_only)
@@ -903,8 +903,72 @@ def patch_lock_view(shell_dir, check_only):
         print(f"skip (missing): {path}")
         return
     src = open(path, "r", encoding="utf-8").read()
+    new_lock_osk = (
+        "    LockOsk {\n"
+        "      id: lockOsk\n"
+        "      anchors.fill: parent\n"
+        "      lockActive: root.inputEnabled && !root.authenticatingPassword\n"
+        "      onTypeText: function(ch) {\n"
+        "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
+        "        root.wakeRequested()\n"
+        "        if (root.failureMessage.length > 0) root.clearFailureRequested()\n"
+        "        root.passwordTextEdited(root.passwordText + ch)\n"
+        "      }\n"
+        "      onBackspace: {\n"
+        "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
+        "        root.wakeRequested()\n"
+        "        if (root.passwordText.length > 0)\n"
+        "          root.passwordTextEdited(root.passwordText.slice(0, -1))\n"
+        "      }\n"
+        "      onClearAll: {\n"
+        "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
+        "        root.wakeRequested()\n"
+        "        root.passwordTextEdited(\"\")\n"
+        "      }\n"
+        "      onSubmit: {\n"
+        "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
+        "        root.wakeRequested()\n"
+        "        var submitted = root.passwordText\n"
+        "        root.passwordTextEdited(\"\")\n"
+        "        if (submitted.length > 0) root.submitPassword(submitted)\n"
+        "      }\n"
+        "    }\n"
+    )
+    old_lock_osk = (
+        "    LockOsk {\n"
+        "      id: lockOsk\n"
+        "      anchors.fill: parent\n"
+        "      lockActive: root.inputEnabled && !root.authenticatingPassword\n"
+        "      onTypeText: function(ch) {\n"
+        "        root.wakeRequested()\n"
+        "        root.passwordTextEdited(root.passwordText + ch)\n"
+        "      }\n"
+        "      onBackspace: {\n"
+        "        root.wakeRequested()\n"
+        "        if (root.passwordText.length > 0)\n"
+        "          root.passwordTextEdited(root.passwordText.slice(0, -1))\n"
+        "      }\n"
+        "      onClearAll: {\n"
+        "        root.wakeRequested()\n"
+        "        root.passwordTextEdited(\"\")\n"
+        "      }\n"
+        "      onSubmit: {\n"
+        "        root.wakeRequested()\n"
+        "        var submitted = root.passwordText\n"
+        "        root.passwordTextEdited(\"\")\n"
+        "        if (submitted.length > 0) root.submitPassword(submitted)\n"
+        "      }\n"
+        "    }\n"
+    )
     if "LockOsk {" in src:
-        print(f"skip (already patched): {path}")
+        if "if (!root.inputEnabled || root.authenticatingPassword) return" in src:
+            print(f"skip (already patched): {path}")
+            return
+        if old_lock_osk not in src:
+            print(f"WARN: {path} unexpected existing LockOsk block; skipping upgrade", file=sys.stderr)
+            return
+        src = src.replace(old_lock_osk, new_lock_osk, 1)
+        write_text(path, src, check_only)
         return
 
     replacements = [
@@ -930,36 +994,8 @@ def patch_lock_view(shell_dir, check_only):
             "      horizontalAlignment: Text.AlignHCenter\n"
             "    }\n"
             "\n"
-            "    LockOsk {\n"
-            "      id: lockOsk\n"
-            "      anchors.fill: parent\n"
-            "      lockActive: root.inputEnabled && !root.authenticatingPassword\n"
-            "      onTypeText: function(ch) {\n"
-            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
-            "        root.wakeRequested()\n"
-            "        if (root.failureMessage.length > 0) root.clearFailureRequested()\n"
-            "        root.passwordTextEdited(root.passwordText + ch)\n"
-            "      }\n"
-            "      onBackspace: {\n"
-            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
-            "        root.wakeRequested()\n"
-            "        if (root.passwordText.length > 0)\n"
-            "          root.passwordTextEdited(root.passwordText.slice(0, -1))\n"
-            "      }\n"
-            "      onClearAll: {\n"
-            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
-            "        root.wakeRequested()\n"
-            "        root.passwordTextEdited(\"\")\n"
-            "      }\n"
-            "      onSubmit: {\n"
-            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
-            "        root.wakeRequested()\n"
-            "        var submitted = root.passwordText\n"
-            "        root.passwordTextEdited(\"\")\n"
-            "        if (submitted.length > 0) root.submitPassword(submitted)\n"
-            "      }\n"
-            "    }\n"
-            "  }\n"
+            + new_lock_osk
+            + "  }\n"
             "}\n",
         ),
     ]
