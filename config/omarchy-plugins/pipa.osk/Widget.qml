@@ -261,10 +261,10 @@ BarWidget {
       var newH = Math.min(ch, availH)
       var newY = Math.max(safeTop, safeBottom - newH)
       if (newH !== ch) {
-        cmds.push("dispatch resizewindowpixel exact " + cw + " " + newH + ",address:" + c.address)
+        cmds.push("dispatch hl.dsp.window.resize({ window = \"address:" + c.address + "\", x = " + cw + ", y = " + newH + " })")
       }
       if (newY !== cy) {
-        cmds.push("dispatch movewindowpixel exact " + cx + " " + newY + ",address:" + c.address)
+        cmds.push("dispatch hl.dsp.window.move({ window = \"address:" + c.address + "\", x = " + cx + ", y = " + newY + " })")
       }
     }
 
@@ -282,8 +282,8 @@ BarWidget {
       var addr = keys[i]
       var orig = root.savedFloating[addr]
       if (!orig) continue
-      cmds.push("dispatch resizewindowpixel exact " + Math.round(orig.w) + " " + Math.round(orig.h) + ",address:" + addr)
-      cmds.push("dispatch movewindowpixel exact " + Math.round(orig.x) + " " + Math.round(orig.y) + ",address:" + addr)
+      cmds.push("dispatch hl.dsp.window.resize({ window = \"address:" + addr + "\", x = " + Math.round(orig.w) + ", y = " + Math.round(orig.h) + " })")
+      cmds.push("dispatch hl.dsp.window.move({ window = \"address:" + addr + "\", x = " + Math.round(orig.x) + ", y = " + Math.round(orig.y) + " })")
     }
     root.savedFloating = ({})
     if (cmds.length > 0) {
@@ -561,6 +561,12 @@ BarWidget {
   PanelWindow {
     id: fabWindow
     visible: !root.keyboardOpen && !root.raiseRemapping
+    onVisibleChanged: {
+      if (!visible) {
+        root.fabDragging = false
+        fabMouse.dragMoved = false
+      }
+    }
     color: "transparent"
 
     anchors {
