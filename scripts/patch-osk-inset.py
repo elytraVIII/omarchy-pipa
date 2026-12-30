@@ -631,7 +631,7 @@ Item {
 
   function startRepeat(def) {
     root.stopRepeat()
-    if (!def || !def.repeat) return
+    if (!root.lockActive || !def || !def.repeat) return
     root.repeatDef = def
     repeatDelayTimer.start()
   }
@@ -667,6 +667,7 @@ Item {
       root.stopRepeat()
       return
     }
+    if (!root.lockActive) return
     if (def.type === "mod") {
       if (def.mod === "shift") root.shiftActive = !root.shiftActive
       else if (def.mod === "caps") root.capsActive = !root.capsActive
@@ -871,6 +872,7 @@ Item {
               MouseArea {
                 id: keyMouse
                 anchors.fill: parent
+                enabled: root.lockActive || keyRect.isClose
                 preventStealing: true
                 onPressed: {
                   root.pressKey(keyRect.modelData)
@@ -933,19 +935,24 @@ def patch_lock_view(shell_dir, check_only):
             "      anchors.fill: parent\n"
             "      lockActive: root.inputEnabled && !root.authenticatingPassword\n"
             "      onTypeText: function(ch) {\n"
+            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
             "        root.wakeRequested()\n"
+            "        if (root.failureMessage.length > 0) root.clearFailureRequested()\n"
             "        root.passwordTextEdited(root.passwordText + ch)\n"
             "      }\n"
             "      onBackspace: {\n"
+            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
             "        root.wakeRequested()\n"
             "        if (root.passwordText.length > 0)\n"
             "          root.passwordTextEdited(root.passwordText.slice(0, -1))\n"
             "      }\n"
             "      onClearAll: {\n"
+            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
             "        root.wakeRequested()\n"
             "        root.passwordTextEdited(\"\")\n"
             "      }\n"
             "      onSubmit: {\n"
+            "        if (!root.inputEnabled || root.authenticatingPassword) return\n"
             "        root.wakeRequested()\n"
             "        var submitted = root.passwordText\n"
             "        root.passwordTextEdited(\"\")\n"
